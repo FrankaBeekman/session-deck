@@ -112,7 +112,19 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
         },
         cursorBlink: true,
         // Enough to hold a long conversation's full reprint.
-        scrollback: 25000
+        scrollback: 25000,
+        // xterm's own handler goes through window.open, which the deck denies.
+        // A link's label can hide where it leads, so hovering shows the URL.
+        linkHandler: {
+          activate: (e, url) => {
+            // Only a plain click: not a right click, nor a drag that selects text.
+            if (e.button === 0 && !term.hasSelection()) window.deck.openExternal(url)
+          },
+          hover: (_e, url) => {
+            if (hostRef.current) hostRef.current.title = url
+          },
+          leave: () => hostRef.current?.removeAttribute('title')
+        }
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
