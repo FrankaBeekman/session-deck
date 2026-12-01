@@ -317,7 +317,7 @@ app.whenReady().then(() => {
 
   // Composer updates. The renderer names a session and a branch, never a path:
   // the project repo is worked out here, from the session.
-  ipcMain.handle('deck:composer-state', async (_e, uid) => {
+  ipcMain.handle('deck:composer-state', async (_e, { uid, branch }) => {
     const ctx = registry.composerContext(uid)
     if (!ctx) return { ok: false, error: 'Session not found.' }
     const root = findProjectRoot(ctx.startDirs)
@@ -325,6 +325,7 @@ app.whenReady().then(() => {
     const state = await composerState({
       ...ctx,
       ticketKey: ctx.ticket,
+      only: branch ? String(branch) : null,
       pending: root && remote ? await composerOps.pendingBranches({ root, remote }) : [],
       outdatedFor: (root, branch) => registry.outdatedFor(root, branch)
     })
@@ -358,11 +359,12 @@ app.whenReady().then(() => {
     const current = (await gitRun(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim()
     // An environment of this project — or a branch with deck work still pending,
     // so switching branches never strands an unpushed commit.
+    const envs = environmentsFor(ctx.workflow, current)
     const allowed =
-      environmentsFor(ctx.workflow, current).some((e) => e.branch === branch) ||
+      envs.some((e) => e.branch === branch) ||
       (await composerOps.pendingBranches({ root, remote })).includes(branch)
     if (!allowed) throw new Error(`${branch} is not one of this project's environments.`)
-    return { ctx, root, remote, branch }
+    return { ctx, root, remote, branch, env: envs.find((e) => e.branch === branch)?.label ?? branch }
   }
   composerOps.onOpChange((state) => send('deck:composer-op', state))
   ipcMain.handle('deck:composer-op', async (_e, { uid, branch }) => {
@@ -375,7 +377,8 @@ app.whenReady().then(() => {
       ...t,
       packages: Array.isArray(packages) ? packages.map(String).slice(0, 100) : [],
       ticket: t.ctx.ticket,
-      projectId: t.ctx.projectId
+      projectId: t.ctx.projectId,
+      naming: { template: t.ctx.workflow.commitMessage ?? '', repo: await composerOps.repoName(t.root), env: t.env }
     })
   })
   ipcMain.handle('deck:composer-commit', async (_e, { uid, branch, message }) =>

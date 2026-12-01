@@ -10,7 +10,7 @@
  * `staging` branch; `1.5.0` means a tag.
  */
 
-/** Built in, read-only. A custom workflow starts as a copy of one of these. */
+/** Built in. Edits to one are stored apart (`presets`), so Reset brings this back. */
 export const PRESETS = [
   {
     id: 'current',
@@ -35,6 +35,17 @@ export const DEFAULT_WORKFLOW_ID = 'current'
 
 const MAX_WORKFLOWS = 20
 const MAX_ENVIRONMENTS = 8
+
+/** What a workflow without a commit message of its own uses. */
+export const DEFAULT_COMMIT_TEMPLATE = '{ticket} composer update {packages}'
+export const COMMIT_PLACEHOLDERS = ['ticket', 'packages', 'repo', 'env', 'branch']
+
+/** One line, as stored; empty means the default. */
+export const cleanTemplate = (text) =>
+  String(typeof text === 'string' ? text : '')
+    .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
+    .trim()
+    .slice(0, 200)
 // What git accepts in a branch name, give or take: enough to refuse anything
 // that could be read as an option or a revision range when it reaches git.
 const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/
@@ -50,8 +61,26 @@ function cleanEnvironment(env) {
   return { label, branch }
 }
 
+const cleanEnvironments = (list) =>
+  (Array.isArray(list) ? list : []).slice(0, MAX_ENVIRONMENTS).map(cleanEnvironment).filter(Boolean)
+
+/** Only what differs from the built-in is kept; null when nothing does. */
+function cleanPresetEdits(preset, raw) {
+  const edits = {}
+  const name = String(raw?.name ?? '').trim().slice(0, 40)
+  if (name && name !== preset.name) edits.name = name
+  if (preset.environments && Array.isArray(raw?.environments)) {
+    const environments = cleanEnvironments(raw.environments)
+    if (JSON.stringify(environments) !== JSON.stringify(preset.environments)) edits.environments = environments
+  }
+  const commitMessage = cleanTemplate(raw?.commitMessage)
+  if (commitMessage) edits.commitMessage = commitMessage
+  return Object.keys(edits).length ? edits : null
+}
+
 /**
- * Settings as stored: `{ defaultId, custom: [{ id, name, environments }], overrides: { projectKey: id } }`.
+ * Settings as stored: `{ defaultId, custom: [{ id, name, environments, commitMessage }],
+ * presets: { id: edits }, overrides: { projectKey: id } }`.
  * Anything malformed is dropped rather than refused whole, so one bad row from
  * the editor never loses the rest.
  */
@@ -61,23 +90,29 @@ export function normalizeWorkflowSettings(raw) {
   for (const w of Array.isArray(raw?.custom) ? raw.custom.slice(0, MAX_WORKFLOWS) : []) {
     const id = String(w?.id ?? '').trim()
     if (!/^custom-[a-z0-9-]{1,40}$/.test(id) || ids.has(id)) continue
-    const environments = (Array.isArray(w.environments) ? w.environments : [])
-      .slice(0, MAX_ENVIRONMENTS)
-      .map(cleanEnvironment)
-      .filter(Boolean)
     ids.add(id)
-    custom.push({ id, name: String(w.name ?? '').trim().slice(0, 40) || 'Custom', environments })
+    custom.push({
+      id,
+      name: String(w.name ?? '').trim().slice(0, 40) || 'Custom',
+      environments: cleanEnvironments(w.environments),
+      commitMessage: cleanTemplate(w.commitMessage)
+    })
+  }
+  const presets = {}
+  for (const p of PRESETS) {
+    const edits = cleanPresetEdits(p, raw?.presets?.[p.id])
+    if (edits) presets[p.id] = edits
   }
   const defaultId = ids.has(raw?.defaultId) ? raw.defaultId : DEFAULT_WORKFLOW_ID
   const overrides = {}
   for (const [key, id] of Object.entries(raw?.overrides ?? {})) {
     if (typeof key === 'string' && key && ids.has(id)) overrides[key] = id
   }
-  return { defaultId, custom, overrides }
+  return { defaultId, custom, presets, overrides }
 }
 
 export function allWorkflows(settings) {
-  return [...PRESETS, ...settings.custom]
+  return [...PRESETS.map((p) => ({ ...p, ...settings.presets?.[p.id] })), ...settings.custom]
 }
 
 /** The workflow a project uses: its override, else the default. */
@@ -263,10 +298,28 @@ export function isPackageName(name) {
   return /^[a-z0-9]([_.-]?[a-z0-9]+)*\/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$/i.test(String(name ?? ''))
 }
 
-/** `MERIDE-413 composer update meride-theme, quotation-block` — description plus ticket ID. */
-export function defaultCommitMessage(ticket, packages) {
-  const short = packages.map((p) => p.split('/').pop())
-  return `${ticket ? `${ticket} ` : ''}composer update ${short.join(', ')}`
+/**
+ * A workflow's commit message, filled in. One pass, so a value that happens to
+ * contain `{…}` is not expanded again; an unknown placeholder stays as typed.
+ * A placeholder without a value (no ticket, usually) takes the brackets and
+ * separator around it along: `[{ticket}] x` and `{ticket}: x` both become `x`.
+ */
+export function commitMessage(template, { ticket, packages = [], repo, env, branch } = {}) {
+  const values = { ticket, packages: packages.map((p) => p.split('/').pop()).join(', '), repo, env, branch }
+  const fill = (text) => {
+    const empty = COMMIT_PLACEHOLDERS.filter((name) => !values[name]).map((name) => `\\{${name}\\}`).join('|')
+    const kept = empty
+      ? text
+          .replace(new RegExp(`[[(]\\s*(${empty})\\s*[\\])]`, 'g'), '$1')
+          .replace(new RegExp(`^\\s*(?:(?:${empty})\\s*)*[:|–—-]\\s+`), (m) => (/\{/.test(m) ? '' : m))
+          .replace(new RegExp(empty, 'g'), '')
+      : text
+    return kept
+      .replace(/\{(\w+)\}/g, (m, name) => (COMMIT_PLACEHOLDERS.includes(name) ? values[name] : m))
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+  return fill(cleanTemplate(template) || DEFAULT_COMMIT_TEMPLATE) || fill(DEFAULT_COMMIT_TEMPLATE)
 }
 
 /**
