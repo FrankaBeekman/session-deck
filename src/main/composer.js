@@ -302,7 +302,8 @@ export async function composerState(input) {
   }
 }
 
-async function readState({ startDirs, touched, ticketKey, workflow, outdatedFor, pending = [] }) {
+/** With `only`, every lock is still read (to find the ticket's packages), but one branch is worked out. */
+async function readState({ startDirs, touched, ticketKey, workflow, outdatedFor, pending = [], only = null }) {
   const root = findProjectRoot(startDirs)
   if (!root) return { ok: false, error: 'No git repository with a composer.json was found for this session.' }
 
@@ -361,7 +362,7 @@ async function readState({ startDirs, touched, ticketKey, workflow, outdatedFor,
     })
   )
 
-  const result = await Promise.all(envs.map(async (env) => {
+  const result = await Promise.all(envs.filter((env) => !only || env.branch === only).map(async (env) => {
     const byName = new Map(env.packages.map((p) => [p.name, p]))
     const rows = await Promise.all([...ticketInfo].map(async ([name, info]) => {
       const locked = byName.get(name) ?? null

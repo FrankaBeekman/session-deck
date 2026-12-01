@@ -3,7 +3,14 @@ import { createPortal } from 'react-dom'
 import SkinFrame from './SkinFrame.jsx'
 
 // The same rule main applies before saving.
-import { isBranchName as isBranch } from '../../../main/composer-core.js'
+import {
+  isBranchName as isBranch,
+  allWorkflows,
+  commitMessage,
+  COMMIT_PLACEHOLDERS,
+  DEFAULT_COMMIT_TEMPLATE,
+  PRESETS
+} from '../../../main/composer-core.js'
 
 const describe = (w) =>
   w.environments ? w.environments.map((e) => e.branch).filter(Boolean).join(' · ') || 'no environments yet' : 'whatever the project repo has checked out'
@@ -16,7 +23,7 @@ const newId = () => `custom-${Date.now().toString(36)}${Math.random().toString(3
  */
 export default function WorkflowSettings() {
   const [settings, setSettings] = useState(null)
-  const [draft, setDraft] = useState([])
+  const [draft, setDraft] = useState({ custom: [], presets: {} })
   const [editing, setEditing] = useState(false)
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -24,24 +31,24 @@ export default function WorkflowSettings() {
   useEffect(() => {
     window.deck.workflow().then((s) => {
       setSettings(s)
-      setDraft(s.custom)
+      setDraft({ custom: s.custom, presets: s.presets ?? {} })
     })
   }, [])
 
   if (!settings) return null
 
   /**
-   * Custom workflows are edited in a local draft and saved on blur, so a
+   * Workflows are edited in a local draft and saved on blur, so a
    * half-typed row is not dropped as invalid while it is being typed. Main
    * drops whatever is still invalid; the draft keeps it to finish.
    */
   const save = async (patch = {}) => {
-    const next = { defaultId: settings.defaultId, overrides: settings.overrides, custom: draftRef.current, ...patch }
+    const next = { defaultId: settings.defaultId, overrides: settings.overrides, ...draftRef.current, ...patch }
     setSettings(await window.deck.setWorkflow(next))
   }
 
-  const all = [...settings.workflows.filter((w) => w.preset), ...draft]
-  const customCount = draft.length
+  const all = allWorkflows(draft)
+  const customCount = draft.custom.length
   const projectCount = Object.keys(settings.overrides).length
 
   return (
@@ -87,11 +94,83 @@ export default function WorkflowSettings() {
   )
 }
 
+const SAMPLE = { ticket: 'ABC-123', packages: ['vendor/theme', 'vendor/plugin'], repo: 'project' }
+
+/** The fields of one workflow. Typing saves on blur; adding or removing a row straight away. */
+function WorkflowFields({ w, onChange, onStructural, onBlur }) {
+  const setEnv = (i, patch) => onChange({ environments: w.environments.map((e, j) => (j === i ? { ...e, ...patch } : e)) })
+  const first = w.environments?.[0] ?? { label: 'develop', branch: 'develop' }
+  const hintId = `wf-hint-${w.id}`
+  return (
+    <div className="wfenvs">
+      {w.environments?.length > 0 && (
+        <div className="wfenv wfenvhead" aria-hidden="true">
+          <span>Label</span>
+          <span>Project branch</span>
+        </div>
+      )}
+      {w.environments?.map((env, i) => (
+        <div key={i} className="wfenv">
+          <input
+            className="filter wfinput"
+            placeholder="Test"
+            aria-label={`Environment ${i + 1} label`}
+            value={env.label}
+            onChange={(e) => setEnv(i, { label: e.target.value })}
+            onBlur={onBlur}
+          />
+          <input
+            className="filter wfinput"
+            placeholder="develop"
+            aria-label={`Environment ${i + 1} branch`}
+            aria-invalid={env.branch !== '' && !isBranch(env.branch)}
+            value={env.branch}
+            onChange={(e) => setEnv(i, { branch: e.target.value.trim() })}
+            onBlur={onBlur}
+          />
+          <button
+            className="closeb"
+            type="button"
+            aria-label={`Remove environment ${env.label || i + 1}`}
+            onClick={() => onStructural({ environments: w.environments.filter((_, j) => j !== i) })}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {w.environments && (
+        <button className="closeb wfadd" type="button" onClick={() => onChange({ environments: [...w.environments, { label: '', branch: '' }] })}>
+          + Environment
+        </button>
+      )}
+      <label className="wfmessage">
+        <span>Default commit message</span>
+        <input
+          className="filter wfinput"
+          placeholder={DEFAULT_COMMIT_TEMPLATE}
+          value={w.commitMessage ?? ''}
+          maxLength={200}
+          spellCheck={false}
+          aria-describedby={hintId}
+          onChange={(e) => onChange({ commitMessage: e.target.value })}
+          onBlur={onBlur}
+        />
+      </label>
+      <p className="wfhint" id={hintId}>
+        Placeholders: {COMMIT_PLACEHOLDERS.map((p) => `{${p}}`).join(' ')}
+        <br />
+        Example: <code>{commitMessage(w.commitMessage, { ...SAMPLE, env: first.label || first.branch, branch: first.branch })}</code>
+      </p>
+    </div>
+  )
+}
+
 function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
-  const presets = settings.workflows.filter((w) => w.preset)
-  const all = [...presets, ...draft]
+  const all = allWorkflows(draft)
+  const presets = all.filter((w) => w.preset)
   const firstNew = useRef(null)
   const [focusId, setFocusId] = useState(null)
+  const [openId, setOpenId] = useState(null) // the built-in being edited
 
   // Esc closes this dialog only, not Settings underneath: capture runs before
   // the app's own Esc handler, and stopping it there keeps Settings open.
@@ -109,24 +188,32 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
     if (focusId) firstNew.current?.focus()
   }, [focusId])
 
-  const update = (id, fn) => setDraft(draft.map((w) => (w.id === id ? fn(w) : w)))
-  const setEnv = (id, i, patch) => update(id, (w) => ({ ...w, environments: w.environments.map((e, j) => (j === i ? { ...e, ...patch } : e)) }))
+  const patched = (w, patch) =>
+    w.preset
+      ? { ...draft, presets: { ...draft.presets, [w.id]: { ...draft.presets[w.id], ...patch } } }
+      : { ...draft, custom: draft.custom.map((x) => (x.id === w.id ? { ...x, ...patch } : x)) }
+  const change = (w) => (patch) => setDraft(patched(w, patch))
 
   // Adding or removing saves straight away; typing saves on blur.
-  const structural = (custom) => {
-    setDraft(custom)
-    save({ custom })
+  const structural = (next) => {
+    setDraft(next)
+    save(next)
   }
   const add = (from) => {
     const id = newId()
     setFocusId(id)
-    structural([
-      ...draft,
-      from
-        ? { id, name: `${from.name} (copy)`, environments: (from.environments ?? []).map((e) => ({ ...e })) }
-        : { id, name: 'New workflow', environments: [{ label: '', branch: '' }] }
-    ])
+    const created = from
+      ? { id, name: `${from.name} (copy)`, environments: (from.environments ?? []).map((e) => ({ ...e })), commitMessage: from.commitMessage ?? '' }
+      : { id, name: 'New workflow', environments: [{ label: '', branch: '' }], commitMessage: '' }
+    structural({ ...draft, custom: [...draft.custom, created] })
   }
+  const reset = (id) => {
+    const { [id]: _, ...rest } = draft.presets
+    structural({ ...draft, presets: rest })
+  }
+  const fields = (w) => (
+    <WorkflowFields w={w} onChange={change(w)} onStructural={(patch) => structural(patched(w, patch))} onBlur={() => save()} />
+  )
 
   // Portalled: inside Settings it would be clipped by that dialog's box.
   return createPortal(
@@ -138,7 +225,7 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
             <div className="sname" id="wf-title">
               Workflows
             </div>
-            <div className="pname">which branches are a project’s environments</div>
+            <div className="pname">a project’s environments and commit message</div>
           </div>
           <button className="closeb" type="button" onClick={onClose}>
             Esc · close
@@ -151,12 +238,44 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
             {presets.map((w) => (
               <li key={w.id} className="wfitem">
                 <div className="wfline">
-                  <span className="wfname">{w.name}</span>
-                  <span className="muted wfdesc">{describe(w)}</span>
-                  <button className="closeb" type="button" onClick={() => add(w)} title="Make an editable copy">
-                    Copy
-                  </button>
+                  {openId === w.id ? (
+                    <input
+                      className="filter wfinput"
+                      aria-label="Workflow name"
+                      value={draft.presets[w.id]?.name ?? w.name}
+                      onChange={(e) => change(w)({ name: e.target.value })}
+                      onBlur={(e) => {
+                        if (!e.target.value.trim()) change(w)({ name: PRESETS.find((p) => p.id === w.id).name })
+                        save()
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <span className="wfname">{w.name}</span>
+                      <span className="muted wfdesc">{describe(w)}</span>
+                    </>
+                  )}
+                  <span className="wfactions">
+                    {settings.presets?.[w.id] && (
+                      <button className="closeb" type="button" onClick={() => reset(w.id)} aria-label={`Reset ${w.name}`} title="Back to how it was built in">
+                        Reset
+                      </button>
+                    )}
+                    <button className="closeb" type="button" onClick={() => add(w)} aria-label={`Copy ${w.name}`} title="Make a copy of your own">
+                      Copy
+                    </button>
+                    <button
+                      className="closeb"
+                      type="button"
+                      aria-expanded={openId === w.id}
+                      aria-label={`Edit ${w.name}`}
+                      onClick={() => setOpenId(openId === w.id ? null : w.id)}
+                    >
+                      {openId === w.id ? 'Done' : 'Edit'}
+                    </button>
+                  </span>
                 </div>
+                {openId === w.id && fields(w)}
               </li>
             ))}
           </ul>
@@ -167,9 +286,9 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
               + New workflow
             </button>
           </h3>
-          {draft.length === 0 && <p className="none none--flush">None yet. Start a new one, or copy a built-in one.</p>}
+          {draft.custom.length === 0 && <p className="none none--flush">None yet. Start a new one, or copy a built-in one.</p>}
           <ul className="wflist">
-            {draft.map((w) => (
+            {draft.custom.map((w) => (
               <li key={w.id} className="wfitem wfitem--custom">
                 <div className="wfline">
                   <input
@@ -177,63 +296,20 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
                     className="filter wfinput"
                     aria-label="Workflow name"
                     value={w.name}
-                    onChange={(e) => update(w.id, (x) => ({ ...x, name: e.target.value }))}
+                    onChange={(e) => change(w)({ name: e.target.value })}
                     onFocus={(e) => w.id === focusId && e.target.select()}
                     onBlur={() => save()}
                   />
                   <button
                     className="closeb"
                     type="button"
-                    onClick={() => structural(draft.filter((x) => x.id !== w.id))}
+                    onClick={() => structural({ ...draft, custom: draft.custom.filter((x) => x.id !== w.id) })}
                     title="Delete this workflow; projects using it go back to the default"
                   >
                     Delete
                   </button>
                 </div>
-                <div className="wfenvs">
-                  {w.environments.length > 0 && (
-                    <div className="wfenv wfenvhead" aria-hidden="true">
-                      <span>Label</span>
-                      <span>Project branch</span>
-                    </div>
-                  )}
-                  {w.environments.map((env, i) => (
-                    <div key={i} className="wfenv">
-                      <input
-                        className="filter wfinput"
-                        placeholder="Test"
-                        aria-label={`Environment ${i + 1} label`}
-                        value={env.label}
-                        onChange={(e) => setEnv(w.id, i, { label: e.target.value })}
-                        onBlur={() => save()}
-                      />
-                      <input
-                        className="filter wfinput"
-                        placeholder="develop"
-                        aria-label={`Environment ${i + 1} branch`}
-                        aria-invalid={env.branch !== '' && !isBranch(env.branch)}
-                        value={env.branch}
-                        onChange={(e) => setEnv(w.id, i, { branch: e.target.value.trim() })}
-                        onBlur={() => save()}
-                      />
-                      <button
-                        className="closeb"
-                        type="button"
-                        aria-label={`Remove environment ${env.label || i + 1}`}
-                        onClick={() => structural(draft.map((x) => (x.id === w.id ? { ...x, environments: x.environments.filter((_, j) => j !== i) } : x)))}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    className="closeb wfadd"
-                    type="button"
-                    onClick={() => update(w.id, (x) => ({ ...x, environments: [...x.environments, { label: '', branch: '' }] }))}
-                  >
-                    + Environment
-                  </button>
-                </div>
+                {fields(w)}
               </li>
             ))}
           </ul>

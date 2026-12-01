@@ -1232,6 +1232,12 @@ body {
 .wfenvhead { font-size: .66rem; color: var(--muted); padding-right: 30px; }
 .wfenvhead span { flex: 1; padding-left: 2px; }
 .wfadd { margin-left: 0; align-self: flex-start; }
+.cbody > .cerrline, .cbody > .none { margin: 0; padding: 14px 16px; }
+.wfactions { display: flex; gap: 6px; flex: none; margin-inline-start: auto; }
+.wfactions .closeb { margin-inline-start: 0; }
+.wfmessage { display: flex; flex-direction: column; gap: 3px; margin-block-start: 4px; font-size: .66rem; color: var(--muted); }
+.wfmessage .wfinput { flex: none; font-family: var(--f-mono); }
+.wfhint { margin: 0; font-size: .66rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .wfproject { padding: 4px 9px; }
 .wfnote { border-top: 0; padding: 14px 0 0; }
 .composerwin .muted, .wfdialog .muted { color: var(--muted); }

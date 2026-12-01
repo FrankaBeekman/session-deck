@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('deck', {
   buffer: (sessionId) => ipcRenderer.invoke('deck:buffer', sessionId),
   gitRepos: (sessionId) => ipcRenderer.invoke('deck:git-repos', sessionId),
   gitDiff: (root, path, group) => ipcRenderer.invoke('deck:git-diff', { root, path, group }),
-  composerState: (uid) => ipcRenderer.invoke('deck:composer-state', uid),
+  composerState: (uid, branch) => ipcRenderer.invoke('deck:composer-state', { uid, branch }),
   composerOutdated: (uid, branch) => ipcRenderer.invoke('deck:composer-outdated', { uid, branch }),
   workflow: () => ipcRenderer.invoke('deck:workflow'),
   composerOp: (uid, branch) => ipcRenderer.invoke('deck:composer-op', { uid, branch }),

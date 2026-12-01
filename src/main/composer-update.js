@@ -1,12 +1,12 @@
 import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
-import { join, resolve } from 'path'
+import { basename, join, resolve } from 'path'
 import { CONFIG_DIR } from './config-dir.js'
 import { isInside } from './platform.js'
 import { redact } from './redact.js'
 import { composerCommand, composerEnv, forgetFetch, git, GIT_ENV, remotesOf } from './composer.js'
-import { defaultCommitMessage, isBranchName, isPackageName, lockChanges, updateCommand } from './composer-core.js'
+import { cleanTemplate, commitMessage, isBranchName, isPackageName, lockChanges, updateCommand } from './composer-core.js'
 
 /**
  * Composer updates per environment — doing. Every change happens in a git
@@ -48,14 +48,15 @@ export function worktreePath(root, branch) {
 
 /**
  * What a worktree is for, beside it: its branch (the folder name is only a
- * readable stand-in), the ticket and the packages picked. So after a restart a
- * pending commit keeps its ticket in the message, and can still be found.
+ * readable stand-in), the ticket, the packages picked and the commit message's
+ * template. So after a restart a pending commit keeps its message, and can
+ * still be found.
  */
 const metaPath = (worktree) => `${worktree}.json`
 
 function writeMeta(op) {
   try {
-    writeFileSync(metaPath(op.worktree), JSON.stringify({ branch: op.branch, ticket: op.ticket, packages: op.packages }), { mode: 0o600 })
+    writeFileSync(metaPath(op.worktree), JSON.stringify({ branch: op.branch, ticket: op.ticket, packages: op.packages, naming: op.naming }), { mode: 0o600 })
   } catch {}
 }
 
@@ -65,7 +66,8 @@ function readMeta(worktree) {
     return {
       branch: isBranchName(m.branch) ? m.branch : null,
       ticket: typeof m.ticket === 'string' && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(m.ticket) ? m.ticket : null,
-      packages: Array.isArray(m.packages) ? m.packages.filter(isPackageName) : []
+      packages: Array.isArray(m.packages) ? m.packages.filter(isPackageName) : [],
+      naming: { template: cleanTemplate(m.naming?.template), repo: cleanTemplate(m.naming?.repo), env: cleanTemplate(m.naming?.env) }
     }
   } catch {
     return null
@@ -140,6 +142,7 @@ function newOp(root, branch, remote) {
     worktree: worktreePath(root, branch),
     stage: 'idle', busy: false,
     packages: [], ticket: null, projectId: null,
+    naming: {}, // for the commit message: { template, repo, env }
     steps: [], failed: null, review: null, commit: null, note: null
   }
 }
@@ -389,7 +392,14 @@ async function toReview(op, { resumed = false } = {}) {
     unexpected: resumed ? [] : changes.map((c) => c.name).filter((n) => !picked.has(n)),
     files,
     otherFiles: files.filter((f) => f !== 'composer.lock'),
-    message: op.review?.message ?? defaultCommitMessage(op.ticket, op.packages.length ? op.packages : changes.map((c) => c.name))
+    message:
+      op.review?.message ??
+      commitMessage(op.naming.template, {
+        ...op.naming,
+        ticket: op.ticket,
+        branch: op.branch,
+        packages: op.packages.length ? op.packages : changes.map((c) => c.name)
+      })
   }
   op.stage = 'review'
   op.note = null
@@ -406,7 +416,7 @@ function guard(op) {
 
 const starting = new Set() // keys between "start" and the op being registered
 
-export async function startUpdate({ root, branch, remote, packages, ticket, projectId }) {
+export async function startUpdate({ root, branch, remote, packages, ticket, projectId, naming = {} }) {
   const bad = packages.find((p) => !isPackageName(p))
   if (bad || !packages.length) throw new Error(bad ? `Not a package name: ${bad}` : 'No packages selected.')
   const key = keyOf(root, branch)
@@ -415,13 +425,13 @@ export async function startUpdate({ root, branch, remote, packages, ticket, proj
   if (starting.has(key)) throw new Error('Already running.')
   starting.add(key)
   try {
-    return await begin({ key, root, branch, remote, packages, ticket, projectId })
+    return await begin({ key, root, branch, remote, packages, ticket, projectId, naming })
   } finally {
     starting.delete(key)
   }
 }
 
-async function begin({ key, root, branch, remote, packages, ticket, projectId }) {
+async function begin({ key, root, branch, remote, packages, ticket, projectId, naming }) {
   // Never start over work in progress: the reset would throw it away. What is
   // in memory decides, and after a restart the worktree itself.
   const prev = ops.get(key) ?? (await opState({ root, branch, remote }) && ops.get(key))
@@ -434,7 +444,7 @@ async function begin({ key, root, branch, remote, packages, ticket, projectId })
     )
   }
   const op = newOp(root, branch, remote)
-  Object.assign(op, { packages, ticket, projectId, stage: 'running', busy: true })
+  Object.assign(op, { packages, ticket, projectId, naming, stage: 'running', busy: true })
   ops.set(key, op)
   emit(op, true)
   if (await prepareWorktree(op)) await runUpdate(op)
@@ -572,7 +582,7 @@ export async function opState({ root, branch, remote }) {
   const op = newOp(root, branch, remote)
   const registered = existsSync(op.worktree) && (await worktrees(root)).some((w) => resolve(w.path) === resolve(op.worktree))
   const meta = readMeta(op.worktree)
-  if (meta?.branch === branch) Object.assign(op, { ticket: meta.ticket, packages: meta.packages })
+  if (meta?.branch === branch) Object.assign(op, { ticket: meta.ticket, packages: meta.packages, naming: meta.naming })
   if (registered && remote) {
     const target = `refs/remotes/${remote}/${branch}`
     const ahead = Number((await git(op.worktree, ['rev-list', '--count', `${target}..HEAD`])).out.trim()) || 0
@@ -634,6 +644,12 @@ export async function diff({ root, branch, remote }) {
   const r = await git(worktree, ['diff', '--no-color', `refs/remotes/${remote}/${branch}`, '--'], { maxBuffer: 50_000_000 })
   const text = r.out
   return text.length > MAX_DIFF ? { text: text.slice(0, MAX_DIFF), truncated: true } : { text, truncated: false }
+}
+
+/** The project repo's name, from its remote: a checkout's folder can be called anything (`app`). */
+export async function repoName(root) {
+  const url = (await remotesOf(root))[0]?.url ?? ''
+  return url.replace(/[\\/]+$/, '').split(/[\\/:]/).pop().replace(/\.git$/i, '') || basename(root)
 }
 
 /** For the dialog to look up the remote of a project repo. */

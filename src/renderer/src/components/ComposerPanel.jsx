@@ -121,13 +121,22 @@ export default function ComposerPanel({ session, onClose }) {
       return false
     }
   })
+  const [reloading, setReloading] = useState({}) // branch -> true: only that tab is read again
+  const [reloadError, setReloadError] = useState({}) // branch -> message
   const rootRef = useRef(null)
+  const loadId = useRef(0) // a full load makes a tab reload still under way stale
+
+  const ticketPicks = (env) => new Set(env.packages.filter((p) => p.ticket && p.pin !== 'pinned').map((p) => p.name))
 
   const load = () => {
+    const id = ++loadId.current
     setState(null)
+    setReloading({})
+    setReloadError({})
     return window.deck
       .composerState(session.uid)
       .then((s) => {
+        if (id !== loadId.current) return
         setState(s)
         if (!s.ok) return
         rootRef.current = s.root
@@ -143,14 +152,41 @@ export default function ComposerPanel({ session, onClose }) {
         // pinned, which an update would leave where it is anyway.
         const next = {}
         for (const env of s.environments) {
-          next[env.branch] = new Set(env.packages.filter((p) => p.ticket && p.pin !== 'pinned').map((p) => p.name))
+          next[env.branch] = ticketPicks(env)
         }
         setPicked(next)
         // Open on the first environment that still needs something.
         const first = s.environments.findIndex((e) => e.dot && e.dot !== 'in-lock')
         setTab(first >= 0 ? first : 0)
       })
-      .catch((err) => setState({ ok: false, error: ipcError(err) }))
+      .catch((err) => id === loadId.current && setState({ ok: false, error: ipcError(err) }))
+  }
+
+  /** After a push: clear the finished update and read that one branch again. */
+  const finish = async (branch) => {
+    const id = loadId.current
+    const current = () => id === loadId.current
+    setReloading((r) => ({ ...r, [branch]: true }))
+    setReloadError((e) => ({ ...e, [branch]: null }))
+    try {
+      await window.deck.composerDiscard(session.uid, branch)
+      const s = await window.deck.composerState(session.uid, branch)
+      if (!current()) return
+      if (!s.ok) throw new Error(s.error)
+      const fresh = s.environments.find((e) => e.branch === branch)
+      // Gone: it was only listed for its update, or another branch is checked out now.
+      if (!fresh) return load()
+      setState((prev) => ({
+        ...prev,
+        warnings: [...new Set([...prev.warnings, ...s.warnings])],
+        environments: prev.environments.map((e) => (e.branch === branch ? fresh : e))
+      }))
+      setPicked((p) => ({ ...p, [branch]: ticketPicks(fresh) }))
+    } catch (err) {
+      if (current()) setReloadError((e) => ({ ...e, [branch]: ipcError(err) }))
+    } finally {
+      if (current()) setReloading((r) => ({ ...r, [branch]: false }))
+    }
   }
 
   useEffect(() => {
@@ -353,8 +389,18 @@ export default function ComposerPanel({ session, onClose }) {
               ))}
             </div>
 
-            <div className="cbody" role="tabpanel">
-              {state.warnings.map((w) => (
+            <div className="cbody" role="tabpanel" aria-busy={Boolean(reloading[env.branch])}>
+              {reloadError[env.branch] && (
+                <p className="cerrline" role="alert">
+                  Could not refresh {env.branch}: {reloadError[env.branch]}
+                </p>
+              )}
+              {reloading[env.branch] && (
+                <p className="none" role="status">
+                  Reading the lock on {env.branch}…
+                </p>
+              )}
+              {!reloading[env.branch] && state.warnings.map((w) => (
                 <p key={w} className="cwarn">
                   {w}
                 </p>
@@ -362,8 +408,8 @@ export default function ComposerPanel({ session, onClose }) {
               {env.missing && <p className="none">This project has no <code>{env.branch}</code> branch. Pick another workflow for it above.</p>}
               {env.error && <p className="none">Could not read the lock on {env.branch}: {env.error}</p>}
 
-              {!env.missing && !env.error && diffOpen[env.branch] && op && <LockDiff session={session} op={op} />}
-              {!env.missing && !env.error && !diffOpen[env.branch] && (
+              {!reloading[env.branch] && !env.missing && !env.error && diffOpen[env.branch] && op && <LockDiff session={session} op={op} />}
+              {!reloading[env.branch] && !env.missing && !env.error && !diffOpen[env.branch] && (
                 <>
                   <section className="cgroup">
                     <h3>{state.ticket ? 'Changed in this ticket' : 'Changed in this session'}</h3>
@@ -417,8 +463,8 @@ export default function ComposerPanel({ session, onClose }) {
               )}
             </div>
 
-            {op && logOpen[env.branch] && <OpLog op={op} />}
-            {!env.missing && !env.error && (
+            {!reloading[env.branch] && op && logOpen[env.branch] && <OpLog op={op} />}
+            {!reloading[env.branch] && !env.missing && !env.error && (
               <OpFooter
                 key={env.branch}
                 op={op}
@@ -430,10 +476,7 @@ export default function ComposerPanel({ session, onClose }) {
                 diffOpen={Boolean(diffOpen[env.branch])}
                 onToggleDiff={() => setDiffOpen((d) => ({ ...d, [env.branch]: !d[env.branch] }))}
                 onToggleLog={() => setLogOpen((l) => ({ ...l, [env.branch]: !l[env.branch] }))}
-                onPushed={async () => {
-                  await window.deck.composerDiscard(session.uid, env.branch)
-                  load()
-                }}
+                onPushed={() => finish(env.branch)}
               />
             )}
           </>
