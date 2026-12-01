@@ -100,7 +100,7 @@ contextBridge.exposeInMainWorld('deck', {
   checkForUpdate: async () => {}, downloadUpdate: async () => {}, installUpdate: async () => {},
   onUpdate: () => () => {},
   mediaState: async () => media(),
-  setMediaEnabled: () => {}, mediaCommand: () => {}, mediaRetry: () => {}, openAutomationSettings: () => {},
+  setMediaEnabled: () => {}, setTileMessages: () => {}, mediaCommand: () => {}, mediaRetry: () => {}, openAutomationSettings: () => {},
   onMedia: () => () => {},
   onUpdateOpen: () => () => {},
   onSettingsOpen: () => () => {},

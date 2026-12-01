@@ -251,11 +251,23 @@ export default function Settings({ settings, onChange, onClose, version, onCheck
             </div>
           </Row>
 
-          <Row label="Tile height" hint="how many activity lines a tile shows">
+          <Row label="Tile content" hint="its latest tool calls, or what Claude says while working and when done">
+            <Segmented
+              name="Tile content"
+              value={settings.tileContent ?? 'activity'}
+              options={[
+                { key: 'activity', label: 'Activity' },
+                { key: 'messages', label: 'Messages', title: 'What Claude says' }
+              ]}
+              onChange={(v) => onChange({ tileContent: v })}
+            />
+          </Row>
+
+          <Row label="Tile height" hint="how many lines a tile shows">
             <Segmented name="Tile height" value={settings.density} options={SIZES} onChange={(v) => onChange({ density: v })} />
           </Row>
 
-          <Row label="Tile text" hint="size of the activity lines">
+          <Row label="Tile text" hint="size of the text on a tile">
             <Segmented name="Tile text size" value={settings.tileFont} options={SIZES} onChange={(v) => onChange({ tileFont: v })} />
           </Row>
 

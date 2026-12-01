@@ -19,6 +19,12 @@ const [scenario = 'deck', out = 'preview.png', w = '1180', h = '820'] = process.
 
 const SCENARIOS = {
   deck: [],
+  ...Object.fromEntries(
+    [['', 'default', 'dark', 'small'], ['-medium', 'default', 'dark', 'medium'], ['-light', 'candy', 'light', 'large']].map(([name, theme, mode, density]) => [
+      `messages${name}`,
+      [`localStorage.setItem('deck.appearance', JSON.stringify({ theme: '${theme}', mode: '${mode}', density: '${density}', tileFont: 'medium', termFont: 'medium', tileContent: 'messages' })); location.reload()`]
+    ])
+  ),
   prs: ["[...document.querySelectorAll('.links a')].find(a => a.title === 'Pull requests reported for this project').click()"],
   pages: ["[...document.querySelectorAll('.links a')].find(a => a.title === 'Test pages recorded for this project').click()"],
   diff: ["[...document.querySelectorAll('.links a')].find(a => /Diff/.test(a.textContent)).click()"],

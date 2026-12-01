@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('deck', {
   forgetTestPage: (projectKey, pageId) =>
     ipcRenderer.send('deck:forget-test-page', { projectKey, pageId }),
   forgetPullRequest: (projectKey, prId) => ipcRenderer.send('deck:forget-pull-request', { projectKey, prId }),
+  setTileMessages: (enabled) => ipcRenderer.send('deck:tile-messages', enabled),
   openExternal: (url) => ipcRenderer.send('deck:open-external', url),
   updateState: () => ipcRenderer.invoke('deck:update-state'),
   checkForUpdate: () => ipcRenderer.invoke('deck:update-check'),

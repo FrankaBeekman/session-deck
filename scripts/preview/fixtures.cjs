@@ -24,7 +24,7 @@ const base = (o) => ({
   activity: [], question: null, questionKind: null, testPages: [],
   branch: null, repoName: null, startedAt: now - 90 * min, updatedAt: now,
   projectKey: 'site-a', canReopen: false, nameSource: 'prompt',
-  pullRequest: null, pullRequests: [], ticket: null, todos: [], processes: [], finished: [], appName: null,
+  pullRequest: null, pullRequests: [], ticket: null, todos: [], processes: [], finished: [], appName: null, message: null,
   ...o, uid: o.id
 })
 
@@ -33,6 +33,7 @@ exports.sessions = [
     id: 's1', name: 'Vacancy filter block with department facets', status: 'needs-you',
     project: { id: 'site-a', name: 'example-corporate', domain: 'example-corporate.test' },
     activity: ['> add a department filter to the vacancy block', 'Read  block.json', 'Grep  get_terms', 'Read  class-vacancy-query.php', 'Edit  render.php', 'Edit  edit.js', 'Bash  npm run build', 'Read  block.json', 'Edit  _vacancy-filter.scss', 'Bash  wp post create --post_type=page'],
+    message: { prompt: 'add a department filter', text: 'The filter works in the editor. I need to create a test page to check it on the **frontend**, with the `wp post create` command.', question: null },
     question: 'Claude needs your permission to use Bash', questionKind: 'permission_prompt',
     testPages: pages(6), branch: 'feature/EXC-207-vacancy-filter', repoName: 'example-theme',
     ticket: { key: 'EXC-207', url: 'https://example.atlassian.net/browse/EXC-207' },
@@ -56,6 +57,7 @@ exports.sessions = [
   base({
     id: 's2', name: 'Accessible form labels', status: 'working',
     project: { id: 'site-b', name: 'example-foundation', domain: 'example-foundation.test' },
+    message: { prompt: 'fix the labels', text: 'Reading the code turned up something that changes the fix: the labels are there, but `for` points at the **wrapper** instead of the input, so screen readers skip them. I’ll move the id in `block-contact-form.php` and check the other two forms for the same mistake.', question: null },
     activity: ['> fix the contact form label associations', 'Edit  block-contact-form.php', 'Edit  _form.scss', 'Bash  npm run build'],
     branch: 'bugfix/EXF-88-form-labels', repoName: 'foundation-plugin',
     ticket: { key: 'EXF-88', url: null }
@@ -63,15 +65,18 @@ exports.sessions = [
   base({
     id: 's3', name: 'Clear PHP 8.3 deprecations', status: 'done',
     project: { id: 'site-c', name: 'example-municipality', domain: 'example-municipality.test' },
+    message: { prompt: 'clear the deprecations', text: 'All 14 PHP 8.3 deprecations are gone, and the import gives the same result as before.\n\n**What changed**\n- `class-vacancy-import.php`: null checks before `strlen()`\n- `class-feed.php`: no more dynamic properties\n\n| File | Fixed |\n|---|---|\n| class-vacancy-import.php | 9 |\n| class-feed.php | 5 |\n\nShall I commit this?', question: null },
     activity: ['Grep  strlen(null)', 'Edit  class-vacancy-import.php', 'Edit  class-feed.php'],
     testPages: pages(1), branch: 'staging', repoName: 'municipality-theme'
   }),
   base({
     id: 's4', name: 'Figma review of the header', status: 'working', external: true, attached: false,
     project: { id: null, name: 'example-starter', domain: 'not a Local site' },
+    message: { prompt: 'review the header against the Figma design', text: null, question: null },
     activity: ['Read  header.php'], branch: 'main', repoName: 'example-starter', appName: 'Terminal'
   }),
   base({
+    message: { prompt: 'x', text: 'The banner no longer comes back after declining: the consent cookie was set on the wrong path.', question: null },
     id: 's5', name: 'Cookie banner consent fix', status: 'resumable', resumable: true, attached: false,
     project: { id: 'site-d', name: 'example-service', domain: 'example-service.test' },
     canReopen: true

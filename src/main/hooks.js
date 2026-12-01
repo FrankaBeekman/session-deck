@@ -212,6 +212,7 @@ function apply(payload, deckId, claudePid) {
 
   if (WORK_EVENTS.has(event)) registry.recordWork(session, Date.now(), payload.prompt)
   registry.syncTranscript(session)
+  registry.syncMessage(session)
   registry.refreshRepo(session)
   registry.touch(session)
 }
@@ -230,7 +231,9 @@ export function startHookServer(onPortBusy) {
         return
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(registry.serialize(), null, 2))
+      // Without what Claude said: every session holds the token, and one has no
+      // business reading another's conversation.
+      res.end(JSON.stringify(registry.serialize().map(({ message, ...s }) => s), null, 2))
       return
     }
 

@@ -216,6 +216,18 @@ body {
 .term .d { color: #8a8085; }
 .term .note { white-space: pre-line; }
 
+/* Claude's own words: prose, cut off with a fade instead of mid-line. */
+.term--msg { display: flex; flex-direction: column; gap: 3px; }
+.term .tmsg { flex: 1; min-block-size: 0; white-space: normal; font-family: var(--f-body); text-overflow: clip; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.2em), transparent); }
+.term .tmsg > .lightmd { white-space: normal; overflow: visible; padding: 0; font-size: inherit; line-height: 1.5; color: inherit; }
+.term .tmsg :is(h4, p, ul, li) { margin: 0; font-size: inherit; line-height: 1.5; color: inherit; }
+.term .tmsg :is(h4, p, ul) + :is(h4, p, ul) { margin-block-start: .25em; }
+.term .tmsg ul { padding-inline-start: 1.2em; }
+.term .tmsg code { font-size: .92em; color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+.term .tmsg .tprompt, .term .tstep { color: #8a8085; }
+.term .tstep { flex: none; font-size: .9em; }
+.card.resumable .term--msg, .card.resumable .term--msg .tmsg { white-space: normal; }
+
 .cfoot {
   padding: 9px 13px 11px;
   display: flex;
