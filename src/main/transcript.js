@@ -159,7 +159,7 @@ export function transcriptDigest(path, max = 120_000) {
 const TAIL = 4 * 1024 * 1024
 
 /** A user entry that is something the person typed, not a tool result or a wrapper. */
-function isPrompt(entry) {
+export function isPrompt(entry) {
   // A compaction summary continues the conversation; it starts no new turn.
   if (entry.type !== 'user' || entry.isSidechain || entry.isMeta || entry.isCompactSummary) return false
   const c = entry.message?.content
@@ -169,7 +169,7 @@ function isPrompt(entry) {
 }
 
 /** An AskUserQuestion call as text to read: each question, then its options. */
-function questionsText(input) {
+export function questionsText(input) {
   return (Array.isArray(input?.questions) ? input.questions : [])
     .map((q) => {
       const options = (Array.isArray(q?.options) ? q.options : []).map((o) => `- ${o?.label ?? ''}${o?.description ? `: ${o.description}` : ''}`)

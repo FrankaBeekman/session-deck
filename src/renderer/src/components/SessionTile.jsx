@@ -1,6 +1,7 @@
 import StatusPill from './StatusPill.jsx'
 import SessionMeta from './SessionMeta.jsx'
 import EditableName from './EditableName.jsx'
+import TileMessage, { tileMessage } from './TileMessage.jsx'
 import SkinFrame from './SkinFrame.jsx'
 
 /** Only claim "permission" when the payload actually says so. */
@@ -18,10 +19,12 @@ export function detachedNote(session) {
   return `${why}\n${next}`
 }
 
-export default function SessionTile({ session, lines, onOpen, ...handlers }) {
+export default function SessionTile({ session, lines, messages = false, onOpen, ...handlers }) {
   const { status, project, activity, question, questionKind, external, attached } = session
   const blocked = status === 'needs-you'
   const detachedDeck = !attached && !external
+  // A new turn has a prompt before it has words; a tile without either keeps its activity.
+  const speaks = messages && Boolean(tileMessage(session) || (status === 'working' && session.message?.prompt))
   const cls = ['card', blocked && 'alert', status === 'closed' && 'closed', external && 'external', status === 'resumable' && 'resumable']
     .filter(Boolean)
     .join(' ')
@@ -59,8 +62,10 @@ export default function SessionTile({ session, lines, onOpen, ...handlers }) {
       </div>
 
       {/* Hook-derived lines, not a terminal — see registry.js. */}
-      <div className="term" style={{ '--lines': lines }}>
-        {detachedDeck ? (
+      <div className={speaks ? 'term term--msg' : 'term'} style={{ '--lines': lines }}>
+        {speaks ? (
+          <TileMessage session={session} note={detachedDeck ? detachedNote(session).replace('\n', ' · ') : null} />
+        ) : detachedDeck ? (
           <span className="d note">{detachedNote(session)}</span>
         ) : activity.length === 0 ? (
           <span className="d">{external ? 'adopted — waiting for activity…' : 'waiting for first activity…'}</span>

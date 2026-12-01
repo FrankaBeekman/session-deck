@@ -11,6 +11,7 @@ import { primaryRepo } from './git.js'
 import { snapshot, claudeAncestor, claudeShells, appFor, focusApp, killTree } from './proc.js'
 import * as worklog from './worklog.js'
 import { createReplay, append, replayText } from './replay.js'
+import { createMessages, readMessages, messageView } from './tile-message.js'
 import { runSummary, SUMMARY_MODEL } from './summary.js'
 import { isHttpUrl } from './urls.js'
 import { normalizeWorkflowSettings, resolveWorkflow, allWorkflows } from './composer-core.js'
@@ -52,6 +53,9 @@ function createSession(fields) {
     transcriptPath: null,
     transcriptOffset: 0,
     transcriptCheckedAt: 0,
+    messages: null, // what Claude said, followed through the transcript; see tile-message.js
+    message: null, // the part of it the tile shows
+    messageTimers: [],
     branch: null,
     repoName: null,
     repoCheckedAt: 0,
@@ -265,6 +269,8 @@ class Registry extends EventEmitter {
     session.id = newId
     session.transcriptPath = null // a different conversation file; the next hook supplies it
     session.transcriptOffset = 0
+    session.messages = null
+    session.message = null
     this.sessions.set(newId, session)
 
     const rec = this.store.sessions[oldId]
@@ -451,6 +457,57 @@ class Registry extends EventEmitter {
     session.transcriptOffset = 0
     if (!session.external) this.remember(session)
     this.syncTranscript(session, true)
+  }
+
+  // -------------------------------------------------------------- messages
+
+  /** Off until the window asks: no transcript is read for a tile that won't show it. */
+  setTileMessages(enabled) {
+    if (Boolean(enabled) === Boolean(this.tileMessages)) return
+    this.tileMessages = Boolean(enabled)
+    const all = [...this.sessions.values()]
+    if (!this.tileMessages) {
+      for (const s of all) {
+        s.messageTimers.forEach(clearTimeout)
+        Object.assign(s, { messages: null, message: null, messageTimers: [] })
+      }
+      this.emit('change', this.serialize())
+      return
+    }
+    // One at a time: a first read takes in megabytes, and there may be many.
+    const next = () => {
+      const s = all.shift()
+      if (!s || !this.tileMessages) return
+      if (this.readMessage(s)) this.emit('change', this.serialize())
+      setImmediate(next)
+    }
+    next()
+  }
+
+  /** Whether what the tile shows changed. */
+  readMessage(session) {
+    const before = JSON.stringify(session.message)
+    const path = session.transcriptPath
+    if (session.messages?.path !== path) session.messages = path ? createMessages(path) : null
+    if (session.messages) readMessages(session.messages)
+    session.message = session.messages ? messageView(session.messages) : null
+    return JSON.stringify(session.message) !== before
+  }
+
+  /**
+   * Called on every hook. Claude Code can write the line a hook is about just
+   * after sending it, so look again shortly: a finished turn has no later hook.
+   */
+  syncMessage(session) {
+    if (!this.tileMessages) return
+    this.readMessage(session)
+    session.messageTimers.forEach(clearTimeout)
+    session.messageTimers = [300, 1500].map((ms) =>
+      setTimeout(() => {
+        if (!this.tileMessages || this.sessions.get(session.id) !== session) return
+        if (this.readMessage(session)) this.emit('change', this.serialize())
+      }, ms)
+    )
   }
 
   // ------------------------------------------------------------------ repo
@@ -1015,6 +1072,7 @@ class Registry extends EventEmitter {
       projectKey: this.projectKey(s.project),
       status: s.status,
       activity: s.activity,
+      message: s.message,
       question: s.question,
       questionKind: s.questionKind,
       external: s.external,

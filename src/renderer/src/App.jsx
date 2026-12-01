@@ -30,6 +30,9 @@ const DEFAULTS = {
   mode: 'system',
   skin: 'plain',
   density: 'small',
+  // 'messages' shows what Claude says instead of its tool calls. Opt-in: it is
+  // what lets main follow the sessions' transcripts.
+  tileContent: 'activity',
   tileFont: 'medium',
   termFont: 'medium',
   background: { path: null, dim: 'medium' },
@@ -123,6 +126,10 @@ export default function App() {
   useEffect(() => {
     window.deck.setMediaEnabled(settings.nowPlaying === true)
   }, [settings.nowPlaying])
+
+  useEffect(() => {
+    window.deck.setTileMessages(settings.tileContent === 'messages')
+  }, [settings.tileContent])
 
   // Follow the OS while the mode is "system".
   useEffect(() => {
@@ -255,7 +262,7 @@ export default function App() {
         ) : (
           <div className="deck">
             {sessions.map((s) => (
-              <SessionTile key={s.uid} session={s} lines={lines} onOpen={() => setFocusedUid(s.uid)} {...handlers(s)} />
+              <SessionTile key={s.uid} session={s} lines={lines} messages={settings.tileContent === 'messages'} onOpen={() => setFocusedUid(s.uid)} {...handlers(s)} />
             ))}
           </div>
         )}

@@ -169,6 +169,12 @@ file, permission question — so tiles are rendered from those. The PTY buffer
 exists only to replay into xterm.js when a session is focused.
 See `src/main/registry.js`.
 
+**Tile content** (Settings, *Activity* by default) can show what Claude says
+instead: its latest message or readable thought while it works, the question it waits on, its
+conclusion when it is done. That comes from the session's transcript, read as it
+grows on each hook, in memory only and with obvious secrets masked. `/sessions`
+never includes it. See `src/main/tile-message.js`.
+
 **One emulator, ever.** Tiles are plain text. A real `xterm.js` instance mounts
 only in the focused view, at the PTY's pinned 120×32, and is disposed on close.
 
