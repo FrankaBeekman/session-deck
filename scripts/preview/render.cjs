@@ -26,6 +26,20 @@ const SCENARIOS = {
     "document.querySelector('.btabclose').focus()",
     'key:Tab'
   ],
+  'browser-longurl': [
+    "localStorage.removeItem('deck.focusedSize'); localStorage.setItem('preview.url', 'https://example-corporate.test/wp-admin/post.php?post=4182&action=edit&classic-editor__forget&lang=nl&referer=vacancies-department-filter'); localStorage.setItem('deck.appearance', JSON.stringify({ skin: 'cyberdeck', theme: 'cyberpunk', mode: 'dark', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
+    "document.querySelector('.card').click()",
+    "[...document.querySelectorAll('.fhead button')].find(b => b.textContent === 'Browser').click()"
+  ],
+  'browser-longurl-hud': [
+    "localStorage.removeItem('deck.focusedSize'); localStorage.setItem('preview.url', 'https://example-corporate.test/wp-admin/post.php?post=4182&action=edit&classic-editor__forget&lang=nl&referer=vacancies-department-filter'); localStorage.setItem('deck.appearance', JSON.stringify({ skin: 'hud', theme: 'spaceship', mode: 'dark', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
+    "document.querySelector('.card').click()",
+    "[...document.querySelectorAll('.fhead button')].find(b => b.textContent === 'Browser').click()"
+  ],
+  'linkmenu-cyberdeck': [
+    "localStorage.setItem('deck.appearance', JSON.stringify({ skin: 'cyberdeck', theme: 'cyberpunk', mode: 'dark', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
+    "[...document.querySelectorAll('.card .links a')].find(a => /Test page/.test(a.textContent)).dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 420, clientY: 300 }))"
+  ],
   'browser-light': [
     "localStorage.removeItem('deck.focusedSize'); localStorage.setItem('deck.appearance', JSON.stringify({ theme: 'nature', mode: 'light', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
     "document.querySelector('.card').click()",
