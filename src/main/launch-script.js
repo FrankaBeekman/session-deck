@@ -21,13 +21,13 @@ function idArgs({ sessionId, resumeId }, quote) {
 }
 
 /** macOS / Linux: bash, entered through Local's `exec $SHELL` or a login shell. */
-export function launcherScript({ claudeBin, sessionId, resumeId, mcpConfigPath, workdir, shell }) {
+export function launcherScript({ claudeBin, sessionId, resumeId, mcpConfigPath, settingsPath, workdir, shell }) {
   return [
     '#!/bin/bash',
     // SHELL was borrowed to get here (the Local trick); give Claude the real one.
     `export SHELL=${shq(shell)}`,
     workdir ? `cd ${shq(workdir)} || exit 1` : null,
-    `exec ${shq(claudeBin)} ${idArgs({ sessionId, resumeId }, shq)}${mcpConfigPath ? ` --mcp-config ${shq(mcpConfigPath)}` : ''}`,
+    `exec ${shq(claudeBin)} ${idArgs({ sessionId, resumeId }, shq)}${mcpConfigPath ? ` --mcp-config ${shq(mcpConfigPath)}` : ''}${settingsPath ? ` --settings ${shq(settingsPath)}` : ''}`,
     ''
   ]
     .filter((line) => line !== null)
@@ -41,12 +41,12 @@ export function launcherScript({ claudeBin, sessionId, resumeId, mcpConfigPath, 
  * inherits that environment. `call` is also what makes a .cmd npm shim for
  * claude return control instead of ending the script.
  */
-export function windowsLauncherScript({ entryScript, claudeBin, sessionId, resumeId, mcpConfigPath, workdir }) {
+export function windowsLauncherScript({ entryScript, claudeBin, sessionId, resumeId, mcpConfigPath, settingsPath, workdir }) {
   return [
     '@echo off',
     entryScript ? `call ${cmdq(entryScript)}` : null,
     workdir ? `cd /d ${cmdq(workdir)} || exit /b 1` : null,
-    `call ${cmdq(claudeBin)} ${idArgs({ sessionId, resumeId }, cmdq)}${mcpConfigPath ? ` --mcp-config ${cmdq(mcpConfigPath)}` : ''}`,
+    `call ${cmdq(claudeBin)} ${idArgs({ sessionId, resumeId }, cmdq)}${mcpConfigPath ? ` --mcp-config ${cmdq(mcpConfigPath)}` : ''}${settingsPath ? ` --settings ${cmdq(settingsPath)}` : ''}`,
     ''
   ]
     .filter((line) => line !== null)

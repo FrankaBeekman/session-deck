@@ -8,6 +8,7 @@ import { resolveClaudeBin, resolveNodeBin } from './claude-bin.js'
 import { getToken, PORT } from './hooks.js'
 import { launcherScript, windowsLauncherScript, shq } from './launch-script.js'
 import { IS_WIN } from './platform.js'
+import { sessionSettings } from './session-settings.js'
 import { ensurePrivateDir } from './private-dir.mjs'
 
 // Pinned for the session's whole life. Never resized on focus change — that is
@@ -17,14 +18,21 @@ export const ROWS = 32
 
 const LAUNCHER_DIR = join(tmpdir(), 'session-deck-launchers')
 const launcherFile = (sessionId) => join(LAUNCHER_DIR, `launch-${sessionId}.${IS_WIN ? 'cmd' : 'sh'}`)
+const settingsFile = (sessionId) => join(LAUNCHER_DIR, `settings-${sessionId}.json`)
 const mcpConfigFile = (sessionId) => join(LAUNCHER_DIR, `mcp-${sessionId}.json`)
+
+let pageMode = 'any'
+/** How the sessions launched from now on may open pages; see session-settings.js. */
+export function setPageMode(mode) {
+  pageMode = mode
+}
 
 /**
  * A session's launcher and MCP config are only needed while its PTY runs, and
  * the config holds the token — so they go when the PTY does.
  */
 export function cleanupLaunch(sessionId) {
-  for (const file of [launcherFile(sessionId), mcpConfigFile(sessionId)]) {
+  for (const file of [launcherFile(sessionId), mcpConfigFile(sessionId), settingsFile(sessionId)]) {
     try {
       rmSync(file, { force: true })
     } catch {}
@@ -123,6 +131,10 @@ export function launchSession(project, { resumeId, cwd } = {}) {
   // `mode` is ignored when the file already exists (a resumed session).
   chmodSync(mcpConfigPath, 0o600)
 
+  const settings = sessionSettings(pageMode)
+  const settingsPath = settings && settingsFile(sessionId)
+  if (settings) writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 })
+
   const mcpFlag = globalBridgeInstalled() ? null : mcpConfigPath
   const script = IS_WIN
     ? windowsLauncherScript({
@@ -131,9 +143,10 @@ export function launchSession(project, { resumeId, cwd } = {}) {
         sessionId,
         resumeId,
         mcpConfigPath: mcpFlag,
+        settingsPath,
         workdir
       })
-    : launcherScript({ claudeBin, sessionId, resumeId, mcpConfigPath: mcpFlag, workdir, shell: userShell() })
+    : launcherScript({ claudeBin, sessionId, resumeId, mcpConfigPath: mcpFlag, settingsPath, workdir, shell: userShell() })
   writeFileSync(launcherPath, script, 'utf8')
   chmodSync(launcherPath, 0o700)
 

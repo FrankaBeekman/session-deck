@@ -189,6 +189,8 @@ only in the focused view, at the PTY's pinned 120×32, and is disposed on close.
   project (the last 50) like test pages: a tile links the PR for its branch and
   offers "all N" for the rest, each forgettable.
 - `add_user_todo(text)` — an item on the user's after-Claude checklist
+- `open_page(url)` — opens a page in a tab of the session's browser (see below).
+  Claude does not see the page; it is for the user to look at.
 
 Its handshake also returns `instructions` saying *when* to use each tool — that is
 what gets Claude to call them unprompted, without a separate skill. A session
@@ -669,6 +671,49 @@ inside `if application "…" is running`: a bare `tell` would start the app.
 `NSAppleEventsUsageDescription` in the build's `extendInfo` is required: without
 it, macOS refuses the Apple Events without asking.
 
+## Session browser
+
+**Settings → Browser** (off by default) adds a **Browser** button to the session
+window: a browser beside the terminal, with a draggable divider. Each session has
+its own tabs (20 at most), gone when the session or the deck closes. It starts at
+the session's newest test page, else its Local site.
+
+- **Logins:** pages on this machine (`localhost`, `*.test`, `*.local`) keep theirs
+  per project. Everything else — the ticket tracker, the repository host — shares
+  one login across projects. Both are apart from the deck's own storage, and are
+  written to disk when the deck quits. Cookies without an expiry date (a WordPress
+  login without *Remember Me*) last until the deck quits, as in a browser that
+  doesn't reopen its tabs.
+- **Links** to tickets, pull requests and test pages, and links in the terminal,
+  ask where to open: in the session, or the default browser. Cmd/Ctrl-click goes
+  straight to the default browser.
+- **Widths:** Fit, 390, 768, 1280; a width wider than the pane is scaled down.
+- **Keys** with the page focused: Cmd+T, Cmd+W, Ctrl+Tab, Cmd+L, Cmd+R, Cmd+[ / ].
+
+It is Electron's own Chromium in a `WebContentsView` (`browser.js`): sandboxed,
+no preload, no Node. Pages can only go to `http(s)`, permission requests are
+denied, and a self-signed certificate is accepted only for the session's own Local
+site. A native view draws over all HTML, so it hides while a dialog is open. The
+deck opens **no remote-debugging port**: one would expose the deck's own page to
+every local process.
+
+Not supported: browser extensions (Claude in Chrome included), password managers
+and passkeys, sign-ins that need their popup, htaccess logins.
+
+**Claude opens pages** (shown when Browser is on) sets rules for sessions the deck
+starts or resumes from then on, passed with `--settings` (`session-settings.js`).
+Nothing global changes.
+
+| Setting | Effect |
+|---|---|
+| Anywhere (default) | No rules |
+| In session | `open_page` is allowed without asking. Shell commands that open a browser (`open https://…`, `open -a …`, `gh … --web`, `xdg-open`) are denied |
+| Only in session | The same, and Claude in Chrome is denied |
+
+Deny rules hold in every permission mode, but they match commands, not intent: a
+script that starts a browser by itself is not covered. `open -a` is denied for any
+app.
+
 ## Security
 
 The deck is a local developer tool: it starts shells, reads repositories and
@@ -683,6 +728,8 @@ listens on localhost. What keeps that contained:
   in full, obvious secrets masked (`redact.js`, a safety net rather than a
   guarantee) — until it rotates out at 20MB, with one
   previous file kept. Nothing in it leaves the machine.
+- **The session browser** is sandboxed and has no access to the deck; see
+  above.
 - **Only `http(s)` links are opened.** Test pages, pull requests, the ticket
   base and the release page all end in `shell.openExternal`; anything else is
   refused when it is stored and again when it is clicked.

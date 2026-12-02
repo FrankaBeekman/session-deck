@@ -39,6 +39,7 @@ const INSTRUCTIONS = `Session Deck is a dashboard the user watches to see what e
 
 - set_session_name: once, early in a task, with a short summary of the work (about 60 characters, lead with the ticket ID if there is one). Call again only if the task clearly changes.
 - report_test_page: right after you create or update a page the user should open to check your work — for example a WordPress test page made with WP-CLI.
+- open_page: when the user should look at a page now. It opens in a tab of this session's browser in Session Deck. Use it instead of a shell command that opens a browser. If it says the browser is off, give the user the link.
 - report_pull_request: whenever you create a pull request, or hand the user a link to create one.
 - add_user_todo: for each manual step the user must take after you finish that you cannot do yourself — e.g. clear a cache on staging, check something in a browser, merge or deploy, move a ticket. One short actionable item per call. Never add things you did or will do yourself.`
 const FALLBACK_PROTOCOL = '2025-06-18'
@@ -86,6 +87,20 @@ const TOOLS = [
         text: { type: 'string', description: 'The step, phrased as an action. Max ~200 chars.' }
       },
       required: ['text']
+    }
+  },
+  {
+    name: 'open_page',
+    description:
+      "Open a web page in a tab of this session's own browser in Session Deck, for the " +
+      'user to look at. Use this instead of shell commands that open a browser. You do ' +
+      'not see the page yourself.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Full http(s) URL.' }
+      },
+      required: ['url']
     }
   },
   {
@@ -172,6 +187,14 @@ async function callTool(name, args) {
     if (!/^https?:\/\//i.test(url)) return text('A full http(s) URL is required.', true)
     const r = await post('/mcp/pull-request', { url, title: String(args?.title ?? '').trim().slice(0, 200) })
     return r.ok ? text(`Pull request registered on the deck: ${url}`) : text(explain(r), true)
+  }
+
+  if (name === 'open_page') {
+    const url = String(args?.url ?? '').trim()
+    if (!/^https?:\/\//i.test(url)) return text('A full http(s) URL is required.', true)
+    const r = await post('/mcp/open-page', { url })
+    if (r.status === 409) return text("The session's browser is off, or has too many tabs open. Give the user the link instead.", true)
+    return r.ok ? text(`Opened in the session's browser: ${url}`) : text(explain(r), true)
   }
 
   if (name === 'add_user_todo') {

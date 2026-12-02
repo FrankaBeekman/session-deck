@@ -199,3 +199,7 @@
 
 [data-skin='hud'] :is(.newbtn, .closeb, .filter, .density, .wincount) { border-radius: 0; }
 [data-skin='hud'] :is(.npcover, .npbtn) { border-radius: 0; }
+
+/* The page is a native view: it would draw over the frame, so it stays inside. */
+[data-skin='cyberdeck'] .fbrowser { margin-inline-end: 8px; }
+[data-skin='hud'] .fbrowser { margin-inline-end: 12px; }

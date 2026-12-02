@@ -1387,3 +1387,49 @@ body {
 .cconstraintcol .cconstraint { margin: 0; font-size: .72rem; }
 .cconstraintcol .cconstraint--open { color: var(--need); text-decoration: none; }
 .copen { margin-left: 6px; font-family: var(--f-body); font-size: .62rem; }
+
+/* ---------- session browser ---------- */
+.fsplit { flex: 1; min-block-size: 0; display: flex; }
+.fsplit > .fterm { flex: 1 1 0; min-inline-size: 0; }
+.fbrowser { flex: 0 0 auto; min-inline-size: 0; display: flex; }
+.fdivider { flex: none; inline-size: 7px; cursor: col-resize; background: var(--chrome); touch-action: none; }
+.fdivider:hover { background: var(--line-2); }
+.fdivider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fhead .closeb--next { margin-inline-start: 0; }
+.fhead .closeb[aria-pressed="true"] { color: var(--ink); border-color: var(--accent); }
+.bpane { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; background: var(--card); }
+.bbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; flex: none; }
+.bbar--tools { flex-wrap: wrap; padding-block-start: 0; border-block-end: 1px solid var(--line); }
+.bbar .closeb { margin-inline-start: 0; }
+.bbar .closeb.bright { margin-inline-start: auto; }
+.bbar .closeb:disabled { opacity: .4; cursor: default; }
+.bbar .muted, .bnote .muted { color: var(--muted); font-size: .72rem; }
+.bbar .baddress { flex: 1; min-inline-size: 0; margin: 0; padding: 4px 8px; font-family: var(--f-mono); font-size: .74rem; }
+.bbar .baddress[aria-invalid="true"] { border-color: var(--need); }
+.bview { flex: 1; min-block-size: 0; background: var(--app); }
+.bnote { margin: 0; padding: 18px 16px; font-size: .8rem; overflow-wrap: anywhere; }
+.bnote p { margin: 0 0 8px; }
+
+/* Tabs read as tabs, not fields: no box, a darker strip, and the active one
+   raised, with an accent line along its bottom. */
+.btabs { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; flex: none; background: var(--chrome); border-block-end: 1px solid var(--line); }
+.btabs > .closeb { margin-inline-start: 0; margin-block-end: 5px; border-color: transparent; font-size: .9rem; line-height: 1; padding: 2px 7px; }
+.btabs > .closeb:hover { border-color: var(--line-2); }
+.btablist { display: flex; align-items: flex-end; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
+.btab { position: relative; display: flex; align-items: center; flex: 0 1 160px; min-inline-size: 64px; margin-block-end: -1px; border-radius: 7px 7px 0 0; color: var(--muted); }
+/* A thin divider between two inactive tabs, as browsers draw them. */
+.btab:not(.btab--on) + .btab:not(.btab--on)::before { content: ''; position: absolute; inset-inline-start: 0; inset-block: 7px; inline-size: 1px; background: var(--line-2); }
+.btab:not(.btab--on):hover { color: var(--ink); background: color-mix(in srgb, var(--card) 45%, transparent); }
+.btab--on { color: var(--ink); background: var(--card); border: 1px solid var(--line); border-block-end: 0; box-shadow: inset 0 -2px 0 var(--accent); }
+.btab button { font: inherit; font-size: .72rem; color: inherit; background: none; border: 0; cursor: pointer; padding: 6px 8px 7px; }
+.btab .btabname { flex: 1; min-inline-size: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btab--on .btabname { font-weight: 600; }
+.btab .btabclose { flex: none; padding-inline: 2px 8px; opacity: .7; }
+.btab .btabclose:hover { opacity: 1; color: var(--accent); }
+/* Not the address field's ring, nor the active tab's line: tinted, in the accent colour. */
+.btab button:focus-visible { outline: none; color: var(--accent); }
+.btab:has(button:focus-visible) { background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+.linkmenuwrap { position: fixed; inset: 0; z-index: 60; }
+.linkmenu { position: absolute; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.linkmenu button { font: inherit; font-size: .8rem; text-align: start; color: var(--ink); background: none; border: 0; border-radius: 4px; padding: 7px 10px; cursor: pointer; }
+.linkmenu button:hover, .linkmenu button:focus-visible { background: var(--app); outline: 2px solid var(--accent); outline-offset: -2px; }

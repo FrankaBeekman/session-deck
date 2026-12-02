@@ -4,6 +4,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import StatusPill from './StatusPill.jsx'
 import SessionMeta from './SessionMeta.jsx'
 import EditableName from './EditableName.jsx'
+import BrowserPane from './BrowserPane.jsx'
+import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
 import { alertLabel, detachedNote } from './SessionTile.jsx'
 import { typedPath } from '../lib/typed-path.js'
@@ -18,6 +20,10 @@ function savedSize() {
   }
 }
 
+const SPLIT_KEY = 'deck.browserSplit'
+const clampSplit = (v) => Math.min(0.8, Math.max(0.2, v))
+const savedSplit = () => clampSplit(Number(localStorage.getItem(SPLIT_KEY)) || 0.5)
+
 const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
 
 /**
@@ -31,13 +37,27 @@ const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
  * terminal is open (resume fallback, /clear), and remounting would flicker and
  * drop scroll position.
  */
-export default function FocusedSession({ session, fontSize = 12.5, theme, onClose, onShowPages, onShowPrs, onShowDiff, onShowComposer, onShowSummary, onReadAloud, onReopen, onShowTodos, onShowProcesses }) {
+export default function FocusedSession({ session, fontSize = 12.5, theme, browser = false, covered = false, browserOpen = false, onBrowserOpen, onClose, onShowPages, onShowPrs, onShowDiff, onShowComposer, onShowSummary, onReadAloud, onReopen, onShowTodos, onShowProcesses }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const refitRef = useRef(null)
   const dialogRef = useRef(null)
   const initialSize = useRef(savedSize())
   const [dropping, setDropping] = useState(false)
+  const [split, setSplit] = useState(savedSplit) // the browser's share of the width
+  const [dragging, setDragging] = useState(false)
+  const splitRef = useRef(null)
+  const showBrowser = browser && browserOpen && session.status !== 'closed'
+
+  const openLink = useOpenLink()
+  // The terminal outlives renders; its link handler needs the current one.
+  const openLinkRef = useRef(openLink)
+  openLinkRef.current = openLink
+  const moveSplit = (value) => {
+    const next = clampSplit(value)
+    setSplit(next)
+    localStorage.setItem(SPLIT_KEY, String(next))
+  }
 
   // Dropping files on the terminal types their paths at the cursor, as any
   // terminal does — which is how an image gets into a Claude prompt. It goes
@@ -118,7 +138,7 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
         linkHandler: {
           activate: (e, url) => {
             // Only a plain click: not a right click, nor a drag that selects text.
-            if (e.button === 0 && !term.hasSelection()) window.deck.openExternal(url)
+            if (e.button === 0 && !term.hasSelection()) openLinkRef.current(session.uid, url, { clientX: e.clientX, clientY: e.clientY, metaKey: e.metaKey, ctrlKey: e.ctrlKey })
           },
           hover: (_e, url) => {
             if (hostRef.current) hostRef.current.title = url
@@ -211,7 +231,12 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
               {session.external && <span className="badge">external</span>}
             </div>
           </div>
-          <button className="closeb" type="button" onClick={onClose}>
+          {browser && session.status !== 'closed' && (
+            <button className="closeb" type="button" aria-pressed={showBrowser} onClick={() => onBrowserOpen(!browserOpen)}>
+              Browser
+            </button>
+          )}
+          <button className={browser ? 'closeb closeb--next' : 'closeb'} type="button" onClick={onClose}>
             Esc · close
           </button>
         </div>
@@ -225,6 +250,7 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
           </div>
         )}
 
+        <div className="fsplit" ref={splitRef}>
         {detached ? (
           <div className="fterm fterm--note">
             {session.external ? (
@@ -265,6 +291,42 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
             <div className="ftermhost" ref={hostRef} />
           </div>
         )}
+        {showBrowser && (
+          <>
+            <div
+              className="fdivider"
+              role="separator"
+              aria-label="Resize the browser"
+              aria-orientation="vertical"
+              aria-valuenow={Math.round(split * 100)}
+              aria-valuemin={20}
+              aria-valuemax={80}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                const step = { ArrowLeft: 0.05, ArrowRight: -0.05 }[e.key]
+                if (!step) return
+                e.preventDefault()
+                moveSplit(split + step)
+              }}
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                setDragging(true)
+              }}
+              onPointerMove={(e) => {
+                if (!dragging) return
+                const r = splitRef.current.getBoundingClientRect()
+                moveSplit((r.right - e.clientX) / r.width)
+              }}
+              onLostPointerCapture={() => setDragging(false)}
+            />
+            <div className="fbrowser" style={{ flexBasis: `${split * 100}%` }}>
+              {/* Hidden while dragging: over the page, the pointer would be the page's. */}
+              <BrowserPane key={session.uid} session={session} covered={covered || dragging} onClose={() => onBrowserOpen(false)} />
+            </div>
+          </>
+        )}
+        </div>
 
         <div className="ffoot">
           <StatusPill status={session.status} />

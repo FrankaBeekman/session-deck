@@ -1,4 +1,5 @@
 import BranchIcon from './BranchIcon.jsx'
+import { useOpenLink } from './LinkMenu.jsx'
 
 /**
  * The links and facts shown under a session — on its tile and in the focused
@@ -9,17 +10,18 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
   const { testPages, branch, repoName, canReopen, attached, external, status, pullRequest, pullRequests, ticket, todos, processes, finished, appName } = session
   const latest = testPages.length ? testPages.reduce((a, b) => (b.at > a.at ? b : a)) : null
   const openTodos = todos.filter((t) => !t.done).length
+  const openLink = useOpenLink()
   const act = (fn) => (e) => {
     e.preventDefault()
     e.stopPropagation()
-    fn()
+    fn(e)
   }
 
   return (
     <span className="links">
       {ticket &&
         (ticket.url ? (
-          <a href="#" className="ticketlink" title={ticket.url} onClick={act(() => window.deck.openExternal(ticket.url))}>
+          <a href="#" className="ticketlink" title={ticket.url} onClick={act((e) => openLink(session.uid, ticket.url, e))}>
             {ticket.key}
           </a>
         ) : (
@@ -38,7 +40,7 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
         </span>
       )}
       {pullRequest && (
-        <a href="#" title={pullRequest.title ? `${pullRequest.title}\n${pullRequest.url}` : pullRequest.url} onClick={act(() => window.deck.openExternal(pullRequest.url))}>
+        <a href="#" title={pullRequest.title ? `${pullRequest.title}\n${pullRequest.url}` : pullRequest.url} onClick={act((e) => openLink(session.uid, pullRequest.url, e))}>
           PR ↗
         </a>
       )}
@@ -50,7 +52,7 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
       )}
       {latest ? (
         <>
-          <a href="#" title={latest.url} onClick={act(() => window.deck.openExternal(latest.url))}>
+          <a href="#" title={latest.url} onClick={act((e) => openLink(session.uid, latest.url, e))}>
             Test page ↗
           </a>
           <a href="#" onClick={act(onShowPages)} title="Test pages recorded for this project">

@@ -19,6 +19,29 @@ const [scenario = 'deck', out = 'preview.png', w = '1180', h = '820'] = process.
 
 const SCENARIOS = {
   deck: [],
+  'browser-tabfocus': [
+    "localStorage.removeItem('deck.focusedSize'); localStorage.setItem('deck.appearance', JSON.stringify({ theme: 'default', mode: 'dark', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
+    "document.querySelector('.card').click()",
+    "[...document.querySelectorAll('.fhead button')].find(b => b.textContent === 'Browser').click()",
+    "document.querySelector('.btabclose').focus()",
+    'key:Tab'
+  ],
+  'browser-light': [
+    "localStorage.removeItem('deck.focusedSize'); localStorage.setItem('deck.appearance', JSON.stringify({ theme: 'nature', mode: 'light', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()",
+    "document.querySelector('.card').click()",
+    "[...document.querySelectorAll('.fhead button')].find(b => b.textContent === 'Browser').click()",
+    "document.querySelector('.baddress').focus()"
+  ],
+  ...Object.fromEntries(
+    [['', 'plain', 'default', 'dark'], ['-cyberdeck', 'cyberdeck', 'cyberpunk', 'dark'], ['-hud', 'hud', 'candy', 'light']].map(([name, skin, theme, mode]) => [
+      `browser${name}`,
+      [
+        `localStorage.removeItem('deck.focusedSize'); localStorage.setItem('deck.appearance', JSON.stringify({ skin: '${skin}', theme: '${theme}', mode: '${mode}', density: 'small', tileFont: 'medium', termFont: 'medium', browser: true })); location.reload()`,
+        "document.querySelector('.card').click()",
+        "[...document.querySelectorAll('.fhead button')].find(b => b.textContent === 'Browser').click()"
+      ]
+    ])
+  ),
   ...Object.fromEntries(
     [['', 'default', 'dark', 'small'], ['-medium', 'default', 'dark', 'medium'], ['-light', 'candy', 'light', 'large']].map(([name, theme, mode, density]) => [
       `messages${name}`,
@@ -149,6 +172,11 @@ app.whenReady().then(async () => {
   await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}')
   await new Promise((r) => setTimeout(r, 500))
   for (const js of SCENARIOS[scenario] ?? []) {
+    // `key:Tab` presses a real key, for what only shows on keyboard focus.
+    if (js.startsWith('key:')) {
+      for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: js.slice(4) })
+      continue
+    }
     await win.webContents.executeJavaScript(js)
     await new Promise((r) => setTimeout(r, 700))
     await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}')
