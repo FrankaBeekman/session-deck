@@ -6,6 +6,7 @@ import SkinFrame from './SkinFrame.jsx'
 import WorkflowSettings from './WorkflowSettings.jsx'
 import { findVoice } from './ReadAloud.jsx'
 import { RATES } from '../lib/speech.js'
+import { backdrop } from '../lib/backdrop.js'
 
 export const bgUrl = (path) => `deckbg://img/${encodeURIComponent(path)}`
 
@@ -145,7 +146,7 @@ export default function Settings({ settings, onChange, onClose, version, onCheck
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">

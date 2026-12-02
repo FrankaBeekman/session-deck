@@ -1,5 +1,6 @@
 import LightMarkdown from './LightMarkdown.jsx'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 const mb = (bytes) => `${Math.round(bytes / 1e6)} MB`
 
@@ -12,7 +13,7 @@ export default function UpdatePanel({ state, running, onClose }) {
   const openPage = () => window.deck.openExternal(pageUrl)
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker updatepanel" role="dialog" aria-modal="true" aria-labelledby="update-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">

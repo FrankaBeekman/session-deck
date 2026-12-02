@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import LightMarkdown from './LightMarkdown.jsx'
 import { ago, ipcError } from '../lib/format.js'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 /**
  * A summary of one session: goal, what was done, where it stands, what is left.
@@ -45,7 +46,7 @@ export default function SummaryPanel({ session, onClose }) {
   const summary = info?.summary
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker summarypanel" role="dialog" aria-modal="true" aria-labelledby="summary-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">
