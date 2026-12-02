@@ -1,6 +1,7 @@
 import { ago } from '../lib/format.js'
 import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 /**
  * What each kind of link panel says. Both lists are kept per project, grow
@@ -34,7 +35,7 @@ export default function LinksPanel({ uid, kind, project, projectKey, items, onCl
   const sorted = [...items].sort((a, b) => b.at - a.at)
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker pagespanel" role="dialog" aria-modal="true" aria-label={k.title}>
         <SkinFrame kind="dialog" />
         <div className="fhead">

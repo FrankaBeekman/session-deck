@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 // The same rule main applies before saving.
 import {
@@ -217,7 +218,7 @@ function WorkflowsDialog({ settings, draft, setDraft, save, onClose }) {
 
   // Portalled: inside Settings it would be clipped by that dialog's box.
   return createPortal(
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker settings wfdialog" role="dialog" aria-modal="true" aria-labelledby="wf-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">

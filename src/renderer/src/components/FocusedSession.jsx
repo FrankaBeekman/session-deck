@@ -9,6 +9,7 @@ import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
 import { alertLabel, detachedNote } from './SessionTile.jsx'
 import { typedPath } from '../lib/typed-path.js'
+import { backdrop } from '../lib/backdrop.js'
 
 const SIZE_KEY = 'deck.focusedSize'
 
@@ -213,7 +214,7 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, browse
   }, [fontSize])
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div
         className="focused"
         ref={dialogRef}

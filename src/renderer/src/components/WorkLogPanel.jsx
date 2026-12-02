@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { quarterHours, clockTime } from '../lib/format.js'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 function label(day) {
   const d = new Date(`${day}T12:00:00`)
@@ -137,7 +138,7 @@ export default function WorkLogPanel({ showTimes, onClose }) {
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker worklog" role="dialog" aria-modal="true" aria-labelledby="worklog-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">

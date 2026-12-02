@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SkinFrame from './SkinFrame.jsx'
 import { ago, ipcError } from '../lib/format.js'
 import { RATES, speechBlocks } from '../lib/speech.js'
+import { backdrop } from '../lib/backdrop.js'
 
 const synth = typeof window !== 'undefined' ? window.speechSynthesis : null
 
@@ -198,7 +199,7 @@ export default function ReadAloud({ session, rate, voice, pauseMusic, onRate, on
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker readaloud" role="dialog" aria-modal="true" aria-labelledby="ra-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">

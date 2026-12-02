@@ -4,6 +4,7 @@ import { LockDiff, OpFooter, OpLog } from './ComposerOp.jsx'
 import { updateCommand } from '../../../main/composer-core.js'
 import SkinFrame from './SkinFrame.jsx'
 import { ago, ipcError } from '../lib/format.js'
+import { backdrop } from '../lib/backdrop.js'
 
 /** One glyph per status, always next to its text — the shape carries it, not only the colour. */
 const DOT = { 'not-merged': '○', untagged: '◑', behind: '◐', 'in-lock': '●' }
@@ -314,7 +315,7 @@ export default function ComposerPanel({ session, onClose }) {
   )
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="diffwin composerwin" role="dialog" aria-modal="true" aria-labelledby="composer-title">
         <SkinFrame kind="dialog" />
         <div className="fhead">
