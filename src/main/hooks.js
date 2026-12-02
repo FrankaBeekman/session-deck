@@ -222,7 +222,7 @@ export function startHookServer(onPortBusy) {
   // Files an older version wrote with default permissions.
   for (const file of [TOKEN_FILE, LOG_FILE, `${LOG_FILE}.1`]) makePrivate(file)
 
-  const ROUTES = new Set(['/hook', '/mcp/name', '/mcp/test-page', '/mcp/pull-request', '/mcp/todo'])
+  const ROUTES = new Set(['/hook', '/mcp/name', '/mcp/test-page', '/mcp/pull-request', '/mcp/todo', '/mcp/open-page'])
 
   const server = createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/sessions') {
@@ -257,7 +257,7 @@ export function startHookServer(onPortBusy) {
           const { sessionId, claudePid, name, url, title, text } = JSON.parse(body)
           // Its own answer, so a refused link is not reported as "not tracking
           // this session" (404).
-          const wantsUrl = req.url === '/mcp/test-page' || req.url === '/mcp/pull-request'
+          const wantsUrl = req.url === '/mcp/test-page' || req.url === '/mcp/pull-request' || req.url === '/mcp/open-page'
           if (wantsUrl && !isHttpUrl(url)) {
             res.writeHead(400).end()
             return
@@ -274,8 +274,11 @@ export function startHookServer(onPortBusy) {
                 ? registry.addTestPage(id, { url, title })
                 : req.url === '/mcp/pull-request'
                   ? registry.addPullRequest(id, { url, title })
-                  : registry.addTodo(id, text, 'claude')
-          res.writeHead(ok ? 204 : 404).end()
+                  : req.url === '/mcp/open-page'
+                    ? (registry.openPage?.(id, url) ?? false)
+                    : registry.addTodo(id, text, 'claude')
+          // Known session, but nowhere to open it: not the same as "not tracked".
+          res.writeHead(ok ? 204 : id && req.url === '/mcp/open-page' ? 409 : 404).end()
         } catch (err) {
           console.error('[mcp] request failed:', req.url, err.message)
           res.writeHead(400).end()

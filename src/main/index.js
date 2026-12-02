@@ -15,6 +15,10 @@ import * as composerOps from './composer-update.js'
 import { updater } from './updater.js'
 import { media } from './media.js'
 import { isHttpUrl } from './urls.js'
+import * as browser from './browser.js'
+import { startUrl } from './browser-core.js'
+import { PAGE_MODES } from './session-settings.js'
+import { setPageMode } from './launcher.js'
 
 // Must run before `ready`, or the menu bar and About panel say "Electron".
 app.setName('Session Deck')
@@ -124,6 +128,7 @@ function createWindow() {
     if (url !== win?.webContents.getURL()) e.preventDefault()
   })
   win.webContents.once('did-finish-load', adoptSavedBackground)
+  browser.setBrowserWindow(win, send)
 
   win.once('ready-to-show', () => win.show())
 
@@ -217,6 +222,7 @@ app.whenReady().then(() => {
 
   registry.on('change', (sessions) => {
     notifyBlocked(sessions)
+    browser.keepOnly(new Set(sessions.filter((s) => s.status !== 'closed').map((s) => s.uid)))
     send('deck:sessions', sessions)
   })
 
@@ -264,6 +270,51 @@ app.whenReady().then(() => {
   ipcMain.handle('deck:set-ticket-base', (_e, url) => registry.setTicketBase(url))
   ipcMain.handle('deck:worklog-days', () => registry.worklogDays())
   ipcMain.handle('deck:worklog', (_e, day) => registry.worklogFor(day))
+  // The session browser. The renderer names a session; what its browser may be,
+  // and where it starts, is worked out here.
+  let browserOn = false
+  const browserTarget = (uid) => {
+    const s = registry.resolve(uid)
+    if (!browserOn || !s || s.status === 'closed') return null
+    const projectKey = registry.projectKey(s.project)
+    // Without a site, `domain` is the directory's path.
+    const domain = s.project.id ? s.project.domain : null
+    const url = startUrl({ pages: registry.store.testPages[projectKey], sessionId: s.id, domain })
+    return { uid: s.deckId ?? s.id, projectKey, domain, url }
+  }
+  const openInSession = (uid, url) => {
+    const target = browserTarget(uid)
+    return Boolean(target) && browser.openPage(target, url)
+  }
+  ipcMain.handle('deck:browser-show', (_e, { uid, bounds }) => {
+    const target = browserTarget(uid)
+    return target && browser.show(target, bounds)
+  })
+  ipcMain.handle('deck:browser-open', (_e, { uid, url }) => openInSession(uid, url))
+  // From Claude, through the MCP bridge. It opens the pane, never the session:
+  // what you are looking at stays.
+  registry.openPage = (id, url) => {
+    if (!openInSession(id, url)) return false
+    const s = registry.resolve(id)
+    send('deck:browser-opened', s.deckId ?? s.id)
+    return true
+  }
+  ipcMain.on('deck:browser-tab', (_e, { uid, id }) => browser.selectTab(uid, id))
+  ipcMain.on('deck:browser-close-tab', (_e, { uid, id }) => browser.closeTab(uid, id))
+  ipcMain.on('deck:browser-hide', (_e, uid) => browser.hide(uid))
+  ipcMain.handle('deck:browser-go', (_e, { uid, address }) => browser.go(uid, address))
+  ipcMain.on('deck:browser-act', (_e, { uid, action }) => browser.act(uid, action))
+  ipcMain.on('deck:browser-width', (_e, { uid, width }) => browser.setWidth(uid, width))
+  ipcMain.on('deck:browser-external', (_e, uid) => {
+    const url = browser.currentUrl(uid)
+    if (url) shell.openExternal(url)
+  })
+  ipcMain.on('deck:browser-enabled', (_e, { enabled, pages }) => {
+    browserOn = enabled === true
+    // Rules for the sessions started from now on.
+    setPageMode(browserOn && PAGE_MODES.includes(pages) ? pages : 'any')
+    if (!browserOn) browser.closeAll()
+  })
   ipcMain.on('deck:tile-messages', (_e, enabled) => registry.setTileMessages(enabled === true))
   ipcMain.handle('deck:reply', (_e, uid) => registry.replyFor(uid))
   ipcMain.handle('deck:summary', (_e, uid) => registry.summaryFor(uid))
@@ -438,7 +489,16 @@ app.on('window-all-closed', () => {
 
 // Sessions are children of this process, so quitting really does take them with
 // it. Their UUIDs survive, so v1.5 can offer `claude --resume <uuid>`.
-app.on('before-quit', () => {
+let browserFlushed = false
+app.on('before-quit', (e) => {
+  // The session browsers' logins first: quitting waits for them once, then
+  // starts over with this done.
+  if (!browserFlushed) {
+    e.preventDefault()
+    browserFlushed = true
+    browser.flush().finally(() => app.quit())
+    return
+  }
   // Kills every PTY without marking it ended (so it returns as Interrupted),
   // then writes the store synchronously — a debounced write never fires here.
   registry.shutdown()

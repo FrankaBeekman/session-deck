@@ -1,4 +1,5 @@
 import { ago } from '../lib/format.js'
+import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
 
 /**
@@ -27,8 +28,9 @@ const KINDS = {
 }
 
 /** Every test page or pull request recorded for a project, newest first. */
-export default function LinksPanel({ kind, project, projectKey, items, onClose }) {
+export default function LinksPanel({ uid, kind, project, projectKey, items, onClose }) {
   const k = KINDS[kind]
+  const openLink = useOpenLink()
   const sorted = [...items].sort((a, b) => b.at - a.at)
 
   return (
@@ -50,7 +52,7 @@ export default function LinksPanel({ kind, project, projectKey, items, onClose }
         <ul className="pagelist">
           {sorted.map((item) => (
             <li key={item.id}>
-              <button type="button" className="pageopen" onClick={() => window.deck.openExternal(item.url)} title={item.url}>
+              <button type="button" className="pageopen" onClick={(e) => openLink(uid, item.url, e)} title={item.url}>
                 <span className="pagetitle">{k.label(item)}</span>
                 <span className="pagemeta">
                   {ago(item.at)} <s>•</s> {item.sessionName ?? 'unnamed session'}

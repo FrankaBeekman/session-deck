@@ -329,6 +329,29 @@ export default function Settings({ settings, onChange, onClose, version, onCheck
             </>
           )}
 
+          <Row label="Browser" hint="per session, beside the terminal; logins to local sites are kept per project">
+            <Segmented
+              name="Browser"
+              value={settings.browser ? 'on' : 'off'}
+              options={ENABLED}
+              onChange={(v) => onChange({ browser: v === 'on' })}
+            />
+          </Row>
+          {settings.browser && (
+            <Row label="Claude opens pages" hint="for sessions started or resumed from now on">
+              <Segmented
+                name="Claude opens pages"
+                value={settings.browserPages ?? 'any'}
+                options={[
+                  { key: 'any', label: 'Anywhere', title: 'No rules: Claude asks as it normally does' },
+                  { key: 'prefer', label: 'In session', title: 'Commands that open your browser are denied; Claude in Chrome stays allowed' },
+                  { key: 'only', label: 'Only in session', title: 'Claude in Chrome is denied too. Claude can open pages for you, but not see or test them' }
+                ]}
+                onChange={(v) => onChange({ browserPages: v })}
+              />
+            </Row>
+          )}
+
           <Row label="Composer updates" hint="per session: update composer.lock on each environment branch">
             <Segmented
               name="Composer updates"

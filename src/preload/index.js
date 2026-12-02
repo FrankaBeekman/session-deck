@@ -60,6 +60,31 @@ contextBridge.exposeInMainWorld('deck', {
   forgetTestPage: (projectKey, pageId) =>
     ipcRenderer.send('deck:forget-test-page', { projectKey, pageId }),
   forgetPullRequest: (projectKey, prId) => ipcRenderer.send('deck:forget-pull-request', { projectKey, prId }),
+  setBrowserEnabled: (enabled, pages) => ipcRenderer.send('deck:browser-enabled', { enabled, pages }),
+  browserOpen: (uid, url) => ipcRenderer.invoke('deck:browser-open', { uid, url }),
+  browserTab: (uid, id) => ipcRenderer.send('deck:browser-tab', { uid, id }),
+  browserCloseTab: (uid, id) => ipcRenderer.send('deck:browser-close-tab', { uid, id }),
+  browserShow: (uid, bounds) => ipcRenderer.invoke('deck:browser-show', { uid, bounds }),
+  browserHide: (uid) => ipcRenderer.send('deck:browser-hide', uid),
+  browserGo: (uid, address) => ipcRenderer.invoke('deck:browser-go', { uid, address }),
+  browserAct: (uid, action) => ipcRenderer.send('deck:browser-act', { uid, action }),
+  browserWidth: (uid, width) => ipcRenderer.send('deck:browser-width', { uid, width }),
+  browserExternal: (uid) => ipcRenderer.send('deck:browser-external', uid),
+  onBrowser: (cb) => {
+    const h = (_e, state) => cb(state)
+    ipcRenderer.on('deck:browser', h)
+    return () => ipcRenderer.removeListener('deck:browser', h)
+  },
+  onBrowserOpened: (cb) => {
+    const h = (_e, uid) => cb(uid)
+    ipcRenderer.on('deck:browser-opened', h)
+    return () => ipcRenderer.removeListener('deck:browser-opened', h)
+  },
+  onBrowserAddress: (cb) => {
+    const h = (_e, uid) => cb(uid)
+    ipcRenderer.on('deck:browser-address', h)
+    return () => ipcRenderer.removeListener('deck:browser-address', h)
+  },
   setTileMessages: (enabled) => ipcRenderer.send('deck:tile-messages', enabled),
   openExternal: (url) => ipcRenderer.send('deck:open-external', url),
   updateState: () => ipcRenderer.invoke('deck:update-state'),
