@@ -285,6 +285,17 @@ export default function Settings({ settings, onChange, onClose, version, onCheck
             />
           </Row>
 
+          {window.deck.platform !== 'win32' && (
+            <Row label="Shell profile" hint="new sessions get the PATH and variables your ~/.zshrc or ~/.bashrc sets up">
+              <Segmented
+                name="Shell profile"
+                value={settings.shellEnv ? 'on' : 'off'}
+                options={ENABLED}
+                onChange={(v) => onChange({ shellEnv: v === 'on' })}
+              />
+            </Row>
+          )}
+
           {window.deck.platform === 'darwin' && (
             <Row label="Now playing" hint="Spotify or Apple Music in the title bar; macOS asks permission per app">
               <Segmented

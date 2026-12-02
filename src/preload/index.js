@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('deck', {
     return () => ipcRenderer.removeListener('deck:browser-address', h)
   },
   setTileMessages: (enabled) => ipcRenderer.send('deck:tile-messages', enabled),
+  setShellEnv: (enabled) => ipcRenderer.send('deck:shell-env', enabled),
   openExternal: (url) => ipcRenderer.send('deck:open-external', url),
   updateState: () => ipcRenderer.invoke('deck:update-state'),
   checkForUpdate: () => ipcRenderer.invoke('deck:update-check'),
