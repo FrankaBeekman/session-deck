@@ -1415,7 +1415,9 @@ body {
 .btabs { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; flex: none; background: var(--chrome); border-block-end: 1px solid var(--line); }
 .btabs > .closeb { margin-inline-start: 0; margin-block-end: 5px; border-color: transparent; font-size: .9rem; line-height: 1; padding: 2px 7px; }
 .btabs > .closeb:hover { border-color: var(--line-2); }
-.btablist { display: flex; align-items: flex-end; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
+/* It scrolls, so it clips: the active tab reaches 1px down into the toolbar, and
+   without room above, the clip took its top border. */
+.btablist { display: flex; align-items: flex-end; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; padding-block-start: 1px; }
 .btab { position: relative; display: flex; align-items: center; flex: 0 1 160px; min-inline-size: 64px; margin-block-end: -1px; border-radius: 7px 7px 0 0; color: var(--muted); }
 /* A thin divider between two inactive tabs, as browsers draw them. */
 .btab:not(.btab--on) + .btab:not(.btab--on)::before { content: ''; position: absolute; inset-inline-start: 0; inset-block: 7px; inline-size: 1px; background: var(--line-2); }

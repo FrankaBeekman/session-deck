@@ -125,6 +125,10 @@
   background-repeat: no-repeat;
 }
 [data-skin='cyberdeck'] .closeb:hover { --edge: var(--muted); }
+/* The cut corners are drawn apart from the border, so a control that
+   recolours its border recolours them as well. */
+[data-skin='cyberdeck'] :is(.updatebtn, .closeb[aria-pressed='true']) { --edge: var(--accent); }
+[data-skin='cyberdeck'] .filter[aria-invalid='true'] { --edge: var(--need); }
 [data-skin='cyberdeck'] :is(.npcover, .npbtn) {
   border-radius: 0;
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
@@ -161,6 +165,7 @@
 [data-skin='hud'] :is(.picker, .diffwin) { padding-bottom: 14px; }
 
 [data-skin='hud'] :is(.term, .fterm) { border-radius: 0; }
+[data-skin='hud'] :is(.btab, .linkmenu, .linkmenu button) { border-radius: 0; }
 [data-skin='hud'] .term { border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 
 /* Readouts rather than badges: outlined, with a diamond marker. */
@@ -202,4 +207,29 @@
 
 /* The page is a native view: it would draw over the frame, so it stays inside. */
 [data-skin='cyberdeck'] .fbrowser { margin-inline-end: 8px; }
+
+/* Browser tabs and the link menu take the controls' chamfer. */
+[data-skin='cyberdeck'] :is(.btab, .linkmenu) {
+  --cut: 6px;
+  --edge: var(--line);
+  border-radius: 0;
+}
+[data-skin='cyberdeck'] .btab { clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+[data-skin='cyberdeck'] .linkmenu {
+  --edge: var(--line-2);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+[data-skin='cyberdeck'] :is(.btab--on, .linkmenu) {
+  --diag: linear-gradient(to bottom right, transparent calc(50% - 1px), var(--edge) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
+  background-image: var(--diag), var(--diag);
+  background-position: top left, bottom right;
+  background-size: var(--cut) var(--cut);
+  background-repeat: no-repeat;
+}
+/* The controls' brighter line: the theme's faintest one all but vanishes on the tab. */
+[data-skin='cyberdeck'] .btab--on { --edge: var(--line-2); border-color: var(--line-2); background-image: var(--diag); }
+[data-skin='cyberdeck'] .linkmenu button { border-radius: 0; }
+/* Borderless until hovered, corner marks included. */
+[data-skin='cyberdeck'] .btabs > .closeb { --edge: transparent; }
+[data-skin='cyberdeck'] .btabs > .closeb:hover { --edge: var(--line-2); }
 [data-skin='hud'] .fbrowser { margin-inline-end: 12px; }
