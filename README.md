@@ -175,6 +175,14 @@ conclusion when it is done. That comes from the session's transcript, read as it
 grows on each hook, in memory only and with obvious secrets masked. `/sessions`
 never includes it. See `src/main/tile-message.js`.
 
+**Shell profile** (Settings, macOS/Linux, *off* by default). Started from Finder
+or the Dock, the deck gets launchd's minimal `PATH`, and a session entered
+through Local's site shell never passes a login shell — so `~/.local/bin`,
+Homebrew, nvm and whatever else `~/.zshrc` sets up are missing in Claude's
+shell. When on, the deck asks `$SHELL -ilc` once for its environment (bash also
+sources `~/.bashrc`) and passes it to every session started from then on; off
+puts back the environment the deck started with. See `src/main/shell-env.js`.
+
 **One emulator, ever.** Tiles are plain text. A real `xterm.js` instance mounts
 only in the focused view, at the PTY's pinned 120×32, and is disposed on close.
 

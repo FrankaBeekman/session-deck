@@ -19,6 +19,7 @@ import * as browser from './browser.js'
 import { startUrl } from './browser-core.js'
 import { PAGE_MODES } from './session-settings.js'
 import { setPageMode } from './launcher.js'
+import { setShellEnv } from './shell-env.js'
 
 // Must run before `ready`, or the menu bar and About panel say "Electron".
 app.setName('Session Deck')
@@ -316,6 +317,8 @@ app.whenReady().then(() => {
     if (!browserOn) browser.closeAll()
   })
   ipcMain.on('deck:tile-messages', (_e, enabled) => registry.setTileMessages(enabled === true))
+  // For the sessions started from now on.
+  ipcMain.on('deck:shell-env', (_e, enabled) => setShellEnv(enabled === true))
   ipcMain.handle('deck:reply', (_e, uid) => registry.replyFor(uid))
   ipcMain.handle('deck:summary', (_e, uid) => registry.summaryFor(uid))
   ipcMain.handle('deck:summarize', (_e, uid) => registry.summarize(uid))

@@ -52,6 +52,9 @@ const DEFAULTS = {
   readAloudRate: 1,
   readAloudVoice: '',
   readAloudPauseMusic: true,
+  // Sessions get the environment of the user's shell profile (~/.zshrc,
+  // ~/.bashrc) instead of the app's minimal one. Opt-in: it runs those files.
+  shellEnv: false,
   // A browser beside each session's terminal. Opt-in.
   browser: false,
   // How Claude opens pages in sessions the deck launches; see session-settings.js.
@@ -138,6 +141,10 @@ export default function App() {
   useEffect(() => {
     window.deck.setTileMessages(settings.tileContent === 'messages')
   }, [settings.tileContent])
+
+  useEffect(() => {
+    window.deck.setShellEnv(settings.shellEnv === true)
+  }, [settings.shellEnv])
 
   useEffect(() => {
     window.deck.setBrowserEnabled(settings.browser === true, settings.browserPages)
