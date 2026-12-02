@@ -5,13 +5,17 @@ import NewSession from './components/NewSession.jsx'
 import LinksPanel from './components/LinksPanel.jsx'
 import SummaryPanel from './components/SummaryPanel.jsx'
 import DiffPanel from './components/DiffPanel.jsx'
+import ComposerPanel from './components/ComposerPanel.jsx'
 import ChecklistPanel from './components/ChecklistPanel.jsx'
 import ProcessesPanel from './components/ProcessesPanel.jsx'
 import WorkLogPanel from './components/WorkLogPanel.jsx'
 import UpdatePanel from './components/UpdatePanel.jsx'
 import Settings, { bgUrl } from './components/Settings.jsx'
+import NowPlaying from './components/NowPlaying.jsx'
+import ReadAloud from './components/ReadAloud.jsx'
 import { applyTheme } from './themes.js'
 import { SkinContext } from './components/SkinFrame.jsx'
+import LinkMenu, { OpenLink } from './components/LinkMenu.jsx'
 import { ipcError } from './lib/format.js'
 
 /**
@@ -27,13 +31,31 @@ const DEFAULTS = {
   mode: 'system',
   skin: 'plain',
   density: 'small',
+  // 'messages' shows what Claude says instead of its tool calls. Opt-in: it is
+  // what lets main follow the sessions' transcripts.
+  tileContent: 'activity',
   tileFont: 'medium',
   termFont: 'medium',
   background: { path: null, dim: 'medium' },
   tileOpacity: 1,
   // Session time only — not testing, reviews or work outside Claude — so it is
   // opt-in rather than shown as if it were the time spent on a ticket.
-  worklogTimes: false
+  worklogTimes: false,
+  // Spotify / Apple Music in the title bar. Opt-in: turning it on is what lets
+  // macOS ask for Automation permission at all.
+  nowPlaying: false,
+  // Lock updates per environment branch, in a dialog per session. Opt-in.
+  composerUpdates: false,
+  // A play button per session that reads Claude's latest reply aloud. Opt-in;
+  // it only ever speaks when pressed.
+  readAloud: false,
+  readAloudRate: 1,
+  readAloudVoice: '',
+  readAloudPauseMusic: true,
+  // A browser beside each session's terminal. Opt-in.
+  browser: false,
+  // How Claude opens pages in sessions the deck launches; see session-settings.js.
+  browserPages: 'any'
 }
 
 const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
@@ -57,9 +79,14 @@ export default function App() {
   // All selection keys on `uid`: a session's `id` can change underneath it.
   const [focusedUid, setFocusedUid] = useState(null)
   const [picking, setPicking] = useState(false)
+  const [linkMenu, setLinkMenu] = useState(null) // { uid, url, x, y }
+  // Sessions whose browser pane is open: closing the window and coming back keeps it.
+  const [browsing, setBrowsing] = useState(() => new Set())
   const [links, setLinks] = useState(null) // { uid, kind: 'pages' | 'prs' }
   const [diffUid, setDiffUid] = useState(null)
+  const [composerUid, setComposerUid] = useState(null)
   const [summaryUid, setSummaryUid] = useState(null)
+  const [readUid, setReadUid] = useState(null)
   const [todoUid, setTodoUid] = useState(null)
   const [procUid, setProcUid] = useState(null)
   const [worklogOpen, setWorklogOpen] = useState(false)
@@ -104,6 +131,18 @@ export default function App() {
     root.style.setProperty('--tile-alpha', `${Math.round((settings.tileOpacity ?? 1) * 100)}%`)
   }, [settings])
 
+  useEffect(() => {
+    window.deck.setMediaEnabled(settings.nowPlaying === true)
+  }, [settings.nowPlaying])
+
+  useEffect(() => {
+    window.deck.setTileMessages(settings.tileContent === 'messages')
+  }, [settings.tileContent])
+
+  useEffect(() => {
+    window.deck.setBrowserEnabled(settings.browser === true, settings.browserPages)
+  }, [settings.browser, settings.browserPages])
+
   // Follow the OS while the mode is "system".
   useEffect(() => {
     if (settings.mode !== 'system') return
@@ -118,9 +157,12 @@ export default function App() {
     // view returns to the terminal instead of dismissing both.
     const onKey = (e) => {
       if (e.key !== 'Escape') return
+      if (linkMenu) return setLinkMenu(null)
       if (links) return setLinks(null)
+      if (readUid) return setReadUid(null)
       if (summaryUid) return setSummaryUid(null)
       if (diffUid) return setDiffUid(null)
+      if (composerUid) return setComposerUid(null)
       if (todoUid) return setTodoUid(null)
       if (procUid) return setProcUid(null)
       if (updateOpen) return setUpdateOpen(false)
@@ -131,7 +173,41 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [links, summaryUid, diffUid, todoUid, procUid, updateOpen, worklogOpen, settingsOpen, picking])
+  }, [linkMenu, links, readUid, summaryUid, diffUid, composerUid, todoUid, procUid, updateOpen, worklogOpen, settingsOpen, picking])
+
+  const setBrowserOpen = useCallback((uid, open) => {
+    setBrowsing((prev) => {
+      const next = new Set(prev)
+      if (open) next.add(uid)
+      else next.delete(uid)
+      return next
+    })
+  }, [])
+
+  useEffect(() => window.deck.onBrowserOpened((uid) => setBrowserOpen(uid, true)), [setBrowserOpen])
+
+  const openLink = useCallback(
+    (uid, url, e) => {
+      const s = sessions.find((x) => x.uid === uid)
+      // Cmd/Ctrl-click skips the question.
+      if (!settings.browser || !s || s.status === 'closed' || e?.metaKey || e?.ctrlKey) return window.deck.openExternal(url)
+      // From the keyboard there is no pointer to open at: use the link itself.
+      const r = e?.currentTarget?.getBoundingClientRect?.()
+      const at = e?.clientX || e?.clientY ? { x: e.clientX, y: e.clientY } : { x: r?.left ?? 40, y: r?.bottom ?? 40 }
+      setLinkMenu({ uid, url, ...at })
+    },
+    [sessions, settings.browser]
+  )
+  const openInSession = async ({ uid, url }) => {
+    setLinkMenu(null)
+    if (!(await window.deck.browserOpen(uid, url))) {
+      setLaunchError('The link could not be opened in the session: its browser has too many tabs open.')
+      return
+    }
+    setLinks(null)
+    setBrowserOpen(uid, true)
+    setFocusedUid(uid)
+  }
 
   const reopen = useCallback(async (uid) => {
     try {
@@ -165,18 +241,26 @@ export default function App() {
   const focused = byUid(focusedUid)
   const linksSession = links && byUid(links.uid)
   const diffSession = byUid(diffUid)
+  const composerSession = settings.composerUpdates ? byUid(composerUid) : null
   const summarySession = byUid(summaryUid)
+  const readSession = settings.readAloud ? byUid(readUid) : null
   const todoSession = byUid(todoUid)
   const procSession = byUid(procUid)
   const running = sessions.filter((s) => s.attached || (s.external && s.status !== 'closed')).length
   const waiting = sessions.filter((s) => s.status === 'needs-you').length
+  // Anything that opens on top of the focused session.
+  const covered = Boolean(
+    linkMenu || links || readUid || summaryUid || diffUid || composerUid || todoUid || procUid || updateOpen || worklogOpen || settingsOpen || picking
+  )
   const lines = LINES[settings.density] ?? LINES.small
 
   const handlers = (s) => ({
     onShowPages: () => setLinks({ uid: s.uid, kind: 'pages' }),
     onShowPrs: () => setLinks({ uid: s.uid, kind: 'prs' }),
     onShowDiff: () => setDiffUid(s.uid),
+    onShowComposer: settings.composerUpdates ? () => setComposerUid(s.uid) : null,
     onShowSummary: () => setSummaryUid(s.uid),
+    onReadAloud: settings.readAloud ? () => setReadUid(s.uid) : null,
     onShowTodos: () => setTodoUid(s.uid),
     onShowProcesses: () => setProcUid(s.uid),
     onReopen: () => reopen(s.uid)
@@ -184,33 +268,40 @@ export default function App() {
 
   return (
     <SkinContext.Provider value={settings.skin ?? 'plain'}>
+    <OpenLink.Provider value={openLink}>
       <div className="app">
         <header className="titlebar">
-          <span className="wintitle">Session Deck</span>
-          <span className="wincount">
-            {running} running{waiting > 0 && ` · ${waiting} waiting`}
-          </span>
-          <span className="spacer" />
-          {['available', 'downloading', 'ready'].includes(update.status) && (
-            <button className="closeb titlebtn updatebtn" type="button" onClick={() => setUpdateOpen(true)}>
-              {update.status === 'ready' ? 'Restart to update' : `Update to ${update.latest}`}
+          <div className="tbside">
+            <span className="wintitle">Session Deck</span>
+            <span className="wincount">
+              {running} running{waiting > 0 && ` · ${waiting} waiting`}
+            </span>
+          </div>
+          <div className="tbcenter">
+            <NowPlaying />
+          </div>
+          <div className="tbside tbside--end">
+            {['available', 'downloading', 'ready'].includes(update.status) && (
+              <button className="closeb titlebtn updatebtn" type="button" onClick={() => setUpdateOpen(true)}>
+                {update.status === 'ready' ? 'Restart to update' : `Update to ${update.latest}`}
+              </button>
+            )}
+            <button className="closeb titlebtn" type="button" onClick={() => setWorklogOpen(true)}>
+              Worked on
             </button>
-          )}
-          <button className="closeb titlebtn" type="button" onClick={() => setWorklogOpen(true)}>
-            Worked on
-          </button>
-          <button className="closeb titlebtn" type="button" onClick={() => setSettingsOpen(true)} title="Theme, skin, text sizes, ticket links and updates">
-            Settings
-          </button>
-          <button className="newbtn" type="button" onClick={() => setPicking(true)}>
-            + New session
-          </button>
+            <button className="closeb titlebtn" type="button" onClick={() => setSettingsOpen(true)} title="Theme, skin, text sizes, ticket links and updates">
+              Settings
+            </button>
+            <button className="newbtn" type="button" onClick={() => setPicking(true)}>
+              + New session
+            </button>
+          </div>
         </header>
 
         {launchError && (
           <div className="alertbar launcherror" role="alert">
             <div className="q">
-              <b>Could not start the session</b>
+              <b>{/^The link/.test(launchError) ? 'Could not open the link' : 'Could not start the session'}</b>
               {launchError}
             </div>
             <button className="closeb" type="button" onClick={() => setLaunchError(null)}>
@@ -229,7 +320,7 @@ export default function App() {
         ) : (
           <div className="deck">
             {sessions.map((s) => (
-              <SessionTile key={s.uid} session={s} lines={lines} onOpen={() => setFocusedUid(s.uid)} {...handlers(s)} />
+              <SessionTile key={s.uid} session={s} lines={lines} messages={settings.tileContent === 'messages'} onOpen={() => setFocusedUid(s.uid)} {...handlers(s)} />
             ))}
           </div>
         )}
@@ -242,13 +333,28 @@ export default function App() {
             session={focused}
             fontSize={TERM_FONT[settings.termFont] ?? TERM_FONT.medium}
             theme={`${settings.theme}:${settings.mode}`}
+            browser={settings.browser === true}
+            covered={covered}
+            browserOpen={browsing.has(focused.uid)}
+            onBrowserOpen={(open) => setBrowserOpen(focused.uid, open)}
             onClose={() => setFocusedUid(null)}
             {...handlers(focused)}
           />
         )}
         {/* After the focused view, so a panel opened from it stacks on top. */}
         {summarySession && <SummaryPanel session={summarySession} onClose={() => setSummaryUid(null)} />}
+        {readSession && (
+          <ReadAloud
+            session={readSession}
+            rate={settings.readAloudRate ?? 1}
+            voice={settings.readAloudVoice ?? ''}
+            pauseMusic={settings.nowPlaying && settings.readAloudPauseMusic !== false}
+            onRate={(r) => setSettings((prev) => ({ ...prev, readAloudRate: r }))}
+            onClose={() => setReadUid(null)}
+          />
+        )}
         {diffSession && <DiffPanel session={diffSession} onClose={() => setDiffUid(null)} />}
+        {composerSession && <ComposerPanel session={composerSession} onClose={() => setComposerUid(null)} />}
         {todoSession && <ChecklistPanel session={todoSession} onClose={() => setTodoUid(null)} />}
         {procSession && <ProcessesPanel session={procSession} onClose={() => setProcUid(null)} />}
         {worklogOpen && <WorkLogPanel showTimes={settings.worklogTimes} onClose={() => setWorklogOpen(false)} />}
@@ -268,6 +374,7 @@ export default function App() {
         )}
         {linksSession && (
           <LinksPanel
+            uid={linksSession.uid}
             kind={links.kind}
             project={linksSession.project}
             projectKey={linksSession.projectKey}
@@ -276,6 +383,18 @@ export default function App() {
           />
         )}
       </div>
+    {linkMenu && (
+      <LinkMenu
+        menu={linkMenu}
+        onSession={() => openInSession(linkMenu)}
+        onExternal={() => {
+          window.deck.openExternal(linkMenu.url)
+          setLinkMenu(null)
+        }}
+        onClose={() => setLinkMenu(null)}
+      />
+    )}
+    </OpenLink.Provider>
     </SkinContext.Provider>
   )
 }

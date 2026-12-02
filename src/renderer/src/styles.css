@@ -4,6 +4,7 @@
    theme: "needs you" has to read at a glance even in neon. */
 :root {
   color-scheme: light dark;
+  --titlebar-h: 40px;
   --app: #f5f3f4;
   --chrome: #e6e1e4;
   --card: #fffdfd;
@@ -92,15 +93,25 @@ body {
 .titlebar {
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
-  height: 40px;
+  height: var(--titlebar-h);
   flex: none;
-  display: flex;
+  /* Three columns so the middle one is centred on the bar itself, not on the
+     space left between the sides. `1fr` never shrinks below its content, so a
+     narrow window moves the middle aside instead of overlapping it. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 14px;
   padding: 0 14px 0 84px; /* room for the traffic lights */
   -webkit-app-region: drag;
 }
 .titlebar button { -webkit-app-region: no-drag; }
+.tbside { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.tbside--end { grid-column: 3; justify-content: flex-end; }
+.tbcenter { display: flex; justify-content: center; min-width: 0; }
+/* Above the overlays, so now playing stays usable while a session or a panel
+   is open. Dialogs never reach up here (.overlay), so it covers none of them. */
+.tbcenter { position: relative; z-index: 11; }
 .wintitle { font-size: .8rem; font-weight: 600; color: var(--ink-2); }
 .wincount {
   font-family: var(--f-mono);
@@ -205,6 +216,18 @@ body {
 .term .d { color: #8a8085; }
 .term .note { white-space: pre-line; }
 
+/* Claude's own words: prose, cut off with a fade instead of mid-line. */
+.term--msg { display: flex; flex-direction: column; gap: 3px; }
+.term .tmsg { flex: 1; min-block-size: 0; white-space: normal; font-family: var(--f-body); text-overflow: clip; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.2em), transparent); }
+.term .tmsg > .lightmd { white-space: normal; overflow: visible; padding: 0; font-size: inherit; line-height: 1.5; color: inherit; }
+.term .tmsg :is(h4, p, ul, li) { margin: 0; font-size: inherit; line-height: 1.5; color: inherit; }
+.term .tmsg :is(h4, p, ul) + :is(h4, p, ul) { margin-block-start: .25em; }
+.term .tmsg ul { padding-inline-start: 1.2em; }
+.term .tmsg code { font-size: .92em; color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+.term .tmsg .tprompt, .term .tstep { color: #8a8085; }
+.term .tstep { flex: none; font-size: .9em; }
+.card.resumable .term--msg, .card.resumable .term--msg .tmsg { white-space: normal; }
+
 .cfoot {
   padding: 9px 13px 11px;
   display: flex;
@@ -259,16 +282,22 @@ body {
 }
 
 /* ---------- overlays ---------- */
+/* The scrim covers the whole window, title bar included, but dialogs sit in
+   the area below the title bar and can never grow into it: the one cell is
+   that area exactly, and nothing in it may be taller or wider — not even a
+   remembered size from a larger window. */
 .overlay {
   position: fixed;
   inset: 0;
   background: color-mix(in srgb, var(--app) 82%, transparent);
   backdrop-filter: blur(3px);
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  padding: 20px;
+  padding: calc(var(--titlebar-h) + 20px) 20px 20px;
   z-index: 10;
 }
+.overlay > * { max-height: 100%; max-width: 100%; }
 .focused, .picker {
   width: 100%;
   background: var(--card);
@@ -282,14 +311,14 @@ body {
 /* Large by default and drag-resizable from the corner; the terminal refits. */
 .focused {
   width: min(1180px, 100%);
-  height: min(820px, calc(100vh - 40px));
+  height: min(820px, 100%);
   min-width: min(560px, 100%);
-  min-height: 360px;
+  min-height: min(360px, 100%);
   max-width: 100%;
-  max-height: calc(100vh - 40px);
+  max-height: 100%;
   resize: both;
 }
-.picker { max-width: 460px; max-height: 70vh; }
+.picker { max-width: 460px; max-height: min(70vh, 100%); }
 
 .fhead {
   padding: 12px 15px;
@@ -315,6 +344,8 @@ body {
 
 .fterm { flex: 1; min-height: 0; background: var(--term); padding: 10px 12px; overflow: hidden; }
 .ftermhost { height: 100%; }
+/* A file is being dragged over the terminal: dropping types its path. */
+.fterm--drop { box-shadow: inset 0 0 0 2px var(--accent); }
 .fterm .xterm { height: 100%; }
 .fhead, .ffoot, .alertbar--top { flex: none; }
 .ffoot { padding: 10px 15px; display: flex; gap: 10px; align-items: center; }
@@ -760,6 +791,64 @@ body {
 
 /* ---------- title bar, links ---------- */
 .titlebtn { margin-left: 0; -webkit-app-region: no-drag; }
+
+/* ---------- now playing ---------- */
+/* The text stays draggable like the rest of the title bar; only buttons are not. */
+.nowplaying {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 340px;
+}
+/* The player's icon, then the cover. */
+.npart { flex: none; display: flex; align-items: center; gap: 6px; }
+.npapp { flex: none; width: 18px; height: 18px; }
+.npcover {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--line);
+  color: var(--muted);
+}
+.npcover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nptext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .72rem;
+  color: var(--ink-2);
+}
+.npbuttons { display: flex; flex: none; }
+.npbtn {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.npbtn:hover { color: var(--ink); background: var(--line); }
+.npbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.npsource { color: var(--muted); }
+/* Narrow windows keep the cover and the buttons, and drop the words. */
+/* Exact centring needs both sides as wide as the wider one. Narrower than
+   this, the middle centres between the sides instead, without its text; near
+   the minimum width there is no room left for it at all. */
+@media (max-width: 900px) {
+  .titlebar { grid-template-columns: auto 1fr auto; }
+  .nptext, .nptry { display: none; }
+}
+@media (max-width: 800px) { .tbcenter { display: none; } }
 .links .todolink { color: var(--need); font-weight: 600; }
 .links .proclink { color: var(--work); }
 
@@ -985,3 +1074,366 @@ body {
 .summaryfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 15px 14px; border-top: 1px solid var(--line); }
 .summaryfoot .closeb { margin-left: 0; }
 .panelhint { margin-left: auto; font-size: .7rem; color: var(--muted); }
+
+/* ---------- read aloud ---------- */
+/* Big, roomy text: this is for reading along, not skimming. */
+.readaloud { max-width: 680px; }
+.rabody { padding: 16px 18px; overflow: auto; min-height: 120px; font-size: .95rem; line-height: 1.75; color: var(--ink); }
+.rabody p, .rabody h4 { margin: 0 0 12px; }
+.rabody h4 { font-size: 1rem; font-weight: 600; }
+.rabody .raitem { padding-left: 18px; position: relative; }
+.rabody .raitem::before { content: '•'; position: absolute; left: 4px; color: var(--muted); }
+.rasentence { cursor: pointer; border-radius: 3px; padding: 1px 0; transition: background-color .15s, color .15s; }
+.rasentence--read { color: var(--muted); }
+.rasentence--current { background: var(--accent-soft); color: var(--ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+.rasentence:hover { text-decoration: underline dotted var(--muted); }
+.raword { background: none; color: inherit; text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
+.racode { margin: 0 0 12px; padding: 8px 10px; font-family: var(--f-mono); font-size: .72rem; line-height: 1.45; color: var(--muted); background: var(--app); border-radius: 4px; overflow: auto; white-space: pre-wrap; }
+.racode::before { content: 'code, not read aloud'; display: block; font-family: var(--f-body); font-size: .66rem; margin-bottom: 4px; }
+.rafoot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 15px 14px; border-top: 1px solid var(--line); }
+.racontrols { display: flex; align-items: center; gap: 6px; }
+.racontrols .closeb { margin-left: 0; }
+.raplay { min-width: 76px; }
+.raprogress { font-size: .72rem; font-variant-numeric: tabular-nums; }
+.rafoot .density { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .rasentence { transition: none; } }
+
+/* ---------- composer updates ---------- */
+.composerwin { max-width: 980px; }
+.composerhead { min-width: 0; }
+.composerhead .pname { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.cworkflow select,
+.wfselect {
+  font: inherit;
+  font-size: .72rem;
+  color: var(--ink);
+  background: var(--app);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.wfselect { font-size: .78rem; padding: 3px 6px; max-width: 50%; }
+
+.ctabs { display: flex; gap: 4px; padding: 8px 15px 0; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
+.ctabs button {
+  font: inherit;
+  font-size: .8rem;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px 7px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+.ctabs button:hover { color: var(--ink); }
+.ctabs button[aria-selected="true"] { background: var(--card); color: var(--ink); border-color: var(--line); }
+.ctabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ctabs .ctab--missing { opacity: .55; }
+.ctablabel { font-weight: 600; }
+.ctabbranch { font-family: var(--f-mono); font-size: .7rem; }
+
+/* Shape and colour both: ○ ◑ ◐ ● read without colour. */
+.cdot { font-size: .9em; line-height: 1; }
+.cdot--not-merged { color: var(--idle); }
+.cdot--untagged,
+.cdot--behind { color: var(--need); }
+.cdot--in-lock { color: var(--done); }
+
+.cbody { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 0 12px; }
+.cgroup { margin-top: 8px; }
+.cgroup h3 {
+  margin: 0;
+  padding: 6px 15px;
+  font-size: .68rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cchecks { margin-left: auto; display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: .72rem; }
+.cchecks .closeb { margin-left: 0; }
+.cchecks label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.cchecks label.disabled { opacity: .5; cursor: default; }
+.cgroup ul { list-style: none; margin: 0; padding: 0 8px; }
+
+.crow {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.3fr) minmax(110px, .8fr) minmax(110px, .8fr) minmax(100px, .8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: .78rem;
+}
+.crow:hover { background: var(--app); }
+.crow label { display: flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; }
+.crow input { accent-color: var(--accent); flex: none; }
+.cname { font-family: var(--f-mono); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow--ticket .cname { font-weight: 600; }
+.clocked, .cnewcol { font-family: var(--f-mono); font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cref { color: var(--muted); }
+.cnew--update-possible { color: var(--need); }
+.cnew--semver-safe-update { color: var(--work); }
+.cstatus { font-size: .74rem; color: var(--ink-2); display: flex; gap: 5px; align-items: baseline; min-width: 0; }
+
+.cwarn { margin: 4px 15px; font-size: .74rem; color: var(--need); }
+.cerror {
+  margin: 4px 15px 8px;
+  padding: 8px 10px;
+  font-family: var(--f-mono);
+  font-size: .7rem;
+  white-space: pre-wrap;
+  color: var(--need);
+  background: var(--need-card, var(--app));
+  border-radius: 5px;
+}
+.cfoot { border-top: 1px solid var(--line); min-width: 0; flex-direction: column; align-items: stretch; gap: 8px; }
+.cfoot .closeb { margin-left: 0; }
+.ccommand {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--f-mono);
+  font-size: .72rem;
+  padding: 5px 8px;
+  background: var(--app);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .crow { grid-template-columns: minmax(0, 1fr) auto; }
+  .crow .cstatus { grid-column: 1 / -1; padding-left: 22px; }
+  .crow .cnewcol { grid-column: 2; }
+  .crow .clocked, .crow .cconstraintcol, .crowhead { display: none; }
+}
+
+/* Settings → workflows, and the Workflows dialog */
+.wfrow { display: flex; gap: 8px; align-items: center; flex: none; }
+.wfrow .closeb { margin-left: 0; }
+.wfselect { max-width: 170px; }
+.wfdialog { max-width: 520px; max-height: min(80vh, 100%); }
+.wfhead {
+  margin: 14px 0 8px;
+  font-size: .68rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wfhead .closeb { text-transform: none; letter-spacing: 0; }
+.none--flush { padding: 0 0 6px; color: var(--muted); font-size: .78rem; margin: 0; }
+.wflist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wfitem { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+.wfline { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .78rem; }
+.wfline .closeb { margin-left: auto; }
+.wfname { font-weight: 600; white-space: nowrap; }
+.wfdesc { font-family: var(--f-mono); font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wfinput { margin: 0; padding: 4px 7px; font-size: .78rem; min-width: 0; flex: 1; }
+.wfinput[aria-invalid="true"] { border-color: var(--need); }
+.wfenvs { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; padding-left: 10px; }
+.wfenv { display: flex; gap: 6px; align-items: center; }
+.wfenv .closeb { margin-left: 0; }
+.wfenvhead { font-size: .66rem; color: var(--muted); padding-right: 30px; }
+.wfenvhead span { flex: 1; padding-left: 2px; }
+.wfadd { margin-left: 0; align-self: flex-start; }
+.cbody > .cerrline, .cbody > .none { margin: 0; padding: 14px 16px; }
+.wfactions { display: flex; gap: 6px; flex: none; margin-inline-start: auto; }
+.wfactions .closeb { margin-inline-start: 0; }
+.wfmessage { display: flex; flex-direction: column; gap: 3px; margin-block-start: 4px; font-size: .66rem; color: var(--muted); }
+.wfmessage .wfinput { flex: none; font-family: var(--f-mono); }
+.wfhint { margin: 0; font-size: .66rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.wfproject { padding: 4px 9px; }
+.wfnote { border-top: 0; padding: 14px 0 0; }
+.composerwin .muted, .wfdialog .muted { color: var(--muted); }
+
+/* Pinned to one exact version in composer.json: shown, never selectable. */
+.cpin, .cconstraint {
+  margin-left: 6px;
+  font-family: var(--f-body);
+  font-size: .62rem;
+  padding: 0 5px;
+  border-radius: 3px;
+  vertical-align: 1px;
+}
+.cpin { border: 1px solid var(--line-2); color: var(--ink-2); letter-spacing: .04em; text-transform: uppercase; }
+.cconstraint { font-family: var(--f-mono); font-size: .68rem; color: var(--muted); padding: 0; }
+.cconstraint--open { color: var(--need); text-decoration: underline dotted; text-underline-offset: 2px; }
+.crow--pinned label { cursor: default; }
+.crow--pinned .cname { color: var(--ink-2); }
+.crow input:disabled { opacity: .45; }
+.cpincount { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: .7rem; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The update: footer steps and the log */
+.cfootrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cfootrow .newbtn:last-child { margin-left: auto; }
+.cfootrow .ccommand { flex: 1 1 260px; }
+.cnote { margin: 0; font-size: .74rem; color: var(--ink-2); }
+.cbusy { font-size: .78rem; color: var(--work); }
+.cdone { font-size: .78rem; color: var(--done); flex: 1; min-width: 0; }
+.cdone code, .ccommit code { font-family: var(--f-mono); font-size: .72rem; }
+.cerrline { margin: 0; font-size: .78rem; color: var(--need); white-space: pre-wrap; }
+.creview { display: flex; flex-direction: column; gap: 8px; }
+.creview > * { flex-shrink: 0; }
+.creview h3 { margin: 0; font-size: .8rem; }
+.creview .cwarn { margin: 0; }
+.cchanges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 120px; overflow-y: auto; }
+.cchanges li { display: flex; gap: 10px; align-items: baseline; font-size: .76rem; min-width: 0; }
+.cchanges code { font-family: var(--f-mono); font-size: .72rem; color: var(--ink-2); white-space: nowrap; }
+.cmessage { display: flex; flex-direction: column; gap: 4px; font-size: .72rem; color: var(--muted); }
+.cmessage .filter { margin: 0; font-family: var(--f-mono); font-size: .76rem; }
+.ccommit { margin: 0; font-size: .78rem; }
+.creview--failed .cerrline { font-weight: 600; }
+
+.ctabop { font-size: .62rem; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line-2); color: var(--ink-2); }
+.ctabop--failed { color: var(--need); border-color: var(--need); }
+.ctabop--committed, .ctabop--review { color: var(--need); }
+.ctabop--running { color: var(--work); }
+
+.clog {
+  flex: none;
+  max-height: min(240px, 35vh);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  background: var(--term);
+  color: var(--term-ink);
+  padding: 6px 0;
+}
+.clog ol { list-style: none; margin: 0; padding: 0; }
+.cstephead {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 15px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: .74rem;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.cstephead:hover { background: color-mix(in srgb, var(--term-ink) 8%, transparent); }
+.cstephead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cstepmark { width: 1em; flex: none; text-align: center; }
+.cstep--ok .cstepmark { color: var(--done); }
+.cstep--failed .cstepmark, .cstep--failed .cstepmeta { color: #f08a7a; }
+.cstep--running .cstepmark { color: var(--work); }
+.csteptitle { flex: none; font-weight: 600; }
+.cstepcmd { font-family: var(--f-mono); font-size: .7rem; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.cstepmeta { flex: none; font-size: .68rem; opacity: .7; }
+.cstepout {
+  margin: 2px 15px 6px 34px;
+  font-family: var(--f-mono);
+  font-size: .7rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cwtnote { margin: 0; font-size: .7rem; color: var(--muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.linkbtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clockdiff { padding: 0 15px; }
+.cdiffcaption { margin: 4px 0 8px; font-size: .72rem; color: var(--muted); }
+.cdiffcaption code { font-family: var(--f-mono); }
+.clockdiff .diffscroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 5px; }
+
+/* A full line of its own in the footer's row; in a column that would mean full height. */
+.cfootrow > .cnote, .cfootrow > .cwtnote { flex-basis: 100%; }
+
+/* Column headers, and composer.json's constraint in a column of its own. */
+.crowhead {
+  margin: 2px 8px 2px;
+  padding-top: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-size: .64rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.crowhead:hover { background: none; }
+.crowhead span:first-child { padding-left: 22px; }
+.cconstraintcol { font-family: var(--f-mono); font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cconstraintcol .cpin { margin-left: 6px; }
+.cconstraintcol .cconstraint { margin: 0; font-size: .72rem; }
+.cconstraintcol .cconstraint--open { color: var(--need); text-decoration: none; }
+.copen { margin-left: 6px; font-family: var(--f-body); font-size: .62rem; }
+
+/* ---------- session browser ---------- */
+.fsplit { flex: 1; min-block-size: 0; display: flex; }
+.fsplit > .fterm { flex: 1 1 0; min-inline-size: 0; }
+.fbrowser { flex: 0 0 auto; min-inline-size: 0; display: flex; }
+.fdivider { flex: none; inline-size: 7px; cursor: col-resize; background: var(--chrome); touch-action: none; }
+.fdivider:hover { background: var(--line-2); }
+.fdivider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fhead .closeb--next { margin-inline-start: 0; }
+.fhead .closeb[aria-pressed="true"] { color: var(--ink); border-color: var(--accent); }
+.bpane { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; background: var(--card); }
+.bbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; flex: none; }
+.bbar--tools { flex-wrap: wrap; padding-block-start: 0; border-block-end: 1px solid var(--line); }
+.bbar .closeb { margin-inline-start: 0; }
+.bbar .closeb.bright { margin-inline-start: auto; }
+.bbar .closeb:disabled { opacity: .4; cursor: default; }
+.bbar .muted, .bnote .muted { color: var(--muted); font-size: .72rem; }
+.bbar .baddress { flex: 1; min-inline-size: 0; margin: 0; padding: 4px 8px; font-family: var(--f-mono); font-size: .74rem; }
+.bbar .baddress[aria-invalid="true"] { border-color: var(--need); }
+.bview { flex: 1; min-block-size: 0; background: var(--app); }
+.bnote { margin: 0; padding: 18px 16px; font-size: .8rem; overflow-wrap: anywhere; }
+.bnote p { margin: 0 0 8px; }
+
+/* Tabs read as tabs, not fields: no box, a darker strip, and the active one
+   raised, with an accent line along its bottom. */
+.btabs { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; flex: none; background: var(--chrome); border-block-end: 1px solid var(--line); }
+.btabs > .closeb { margin-inline-start: 0; margin-block-end: 5px; border-color: transparent; font-size: .9rem; line-height: 1; padding: 2px 7px; }
+.btabs > .closeb:hover { border-color: var(--line-2); }
+.btablist { display: flex; align-items: flex-end; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
+.btab { position: relative; display: flex; align-items: center; flex: 0 1 160px; min-inline-size: 64px; margin-block-end: -1px; border-radius: 7px 7px 0 0; color: var(--muted); }
+/* A thin divider between two inactive tabs, as browsers draw them. */
+.btab:not(.btab--on) + .btab:not(.btab--on)::before { content: ''; position: absolute; inset-inline-start: 0; inset-block: 7px; inline-size: 1px; background: var(--line-2); }
+.btab:not(.btab--on):hover { color: var(--ink); background: color-mix(in srgb, var(--card) 45%, transparent); }
+.btab--on { color: var(--ink); background: var(--card); border: 1px solid var(--line); border-block-end: 0; box-shadow: inset 0 -2px 0 var(--accent); }
+.btab button { font: inherit; font-size: .72rem; color: inherit; background: none; border: 0; cursor: pointer; padding: 6px 8px 7px; }
+.btab .btabname { flex: 1; min-inline-size: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btab--on .btabname { font-weight: 600; }
+.btab .btabclose { flex: none; padding-inline: 2px 8px; opacity: .7; }
+.btab .btabclose:hover { opacity: 1; color: var(--accent); }
+/* Not the address field's ring, nor the active tab's line: tinted, in the accent colour. */
+.btab button:focus-visible { outline: none; color: var(--accent); }
+.btab:has(button:focus-visible) { background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+.linkmenuwrap { position: fixed; inset: 0; z-index: 60; }
+.linkmenu { position: absolute; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.linkmenu button { font: inherit; font-size: .8rem; text-align: start; color: var(--ink); background: none; border: 0; border-radius: 4px; padding: 7px 10px; cursor: pointer; }
+.linkmenu button:hover, .linkmenu button:focus-visible { background: var(--app); outline: 2px solid var(--accent); outline-offset: -2px; }

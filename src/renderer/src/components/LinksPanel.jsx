@@ -1,5 +1,7 @@
 import { ago } from '../lib/format.js'
+import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 /**
  * What each kind of link panel says. Both lists are kept per project, grow
@@ -27,12 +29,13 @@ const KINDS = {
 }
 
 /** Every test page or pull request recorded for a project, newest first. */
-export default function LinksPanel({ kind, project, projectKey, items, onClose }) {
+export default function LinksPanel({ uid, kind, project, projectKey, items, onClose }) {
   const k = KINDS[kind]
+  const openLink = useOpenLink()
   const sorted = [...items].sort((a, b) => b.at - a.at)
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="picker pagespanel" role="dialog" aria-modal="true" aria-label={k.title}>
         <SkinFrame kind="dialog" />
         <div className="fhead">
@@ -50,7 +53,7 @@ export default function LinksPanel({ kind, project, projectKey, items, onClose }
         <ul className="pagelist">
           {sorted.map((item) => (
             <li key={item.id}>
-              <button type="button" className="pageopen" onClick={() => window.deck.openExternal(item.url)} title={item.url}>
+              <button type="button" className="pageopen" onClick={(e) => openLink(uid, item.url, e)} title={item.url}>
                 <span className="pagetitle">{k.label(item)}</span>
                 <span className="pagemeta">
                   {ago(item.at)} <s>•</s> {item.sessionName ?? 'unnamed session'}

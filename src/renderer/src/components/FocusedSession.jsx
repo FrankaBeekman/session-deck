@@ -1,11 +1,15 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import StatusPill from './StatusPill.jsx'
 import SessionMeta from './SessionMeta.jsx'
 import EditableName from './EditableName.jsx'
+import BrowserPane from './BrowserPane.jsx'
+import { useOpenLink } from './LinkMenu.jsx'
 import SkinFrame from './SkinFrame.jsx'
 import { alertLabel, detachedNote } from './SessionTile.jsx'
+import { typedPath } from '../lib/typed-path.js'
+import { backdrop } from '../lib/backdrop.js'
 
 const SIZE_KEY = 'deck.focusedSize'
 
@@ -16,6 +20,12 @@ function savedSize() {
     return null
   }
 }
+
+const SPLIT_KEY = 'deck.browserSplit'
+const clampSplit = (v) => Math.min(0.8, Math.max(0.2, v))
+const savedSplit = () => clampSplit(Number(localStorage.getItem(SPLIT_KEY)) || 0.5)
+
+const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
 
 /**
  * The only real terminal emulator in the app, mounted on focus and disposed on
@@ -28,12 +38,51 @@ function savedSize() {
  * terminal is open (resume fallback, /clear), and remounting would flicker and
  * drop scroll position.
  */
-export default function FocusedSession({ session, fontSize = 12.5, theme, onClose, onShowPages, onShowPrs, onShowDiff, onShowSummary, onReopen, onShowTodos, onShowProcesses }) {
+export default function FocusedSession({ session, fontSize = 12.5, theme, browser = false, covered = false, browserOpen = false, onBrowserOpen, onClose, onShowPages, onShowPrs, onShowDiff, onShowComposer, onShowSummary, onReadAloud, onReopen, onShowTodos, onShowProcesses }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const refitRef = useRef(null)
   const dialogRef = useRef(null)
   const initialSize = useRef(savedSize())
+  const [dropping, setDropping] = useState(false)
+  const [split, setSplit] = useState(savedSplit) // the browser's share of the width
+  const [dragging, setDragging] = useState(false)
+  const splitRef = useRef(null)
+  const showBrowser = browser && browserOpen && session.status !== 'closed'
+
+  const openLink = useOpenLink()
+  // The terminal outlives renders; its link handler needs the current one.
+  const openLinkRef = useRef(openLink)
+  openLinkRef.current = openLink
+  const moveSplit = (value) => {
+    const next = clampSplit(value)
+    setSplit(next)
+    localStorage.setItem(SPLIT_KEY, String(next))
+  }
+
+  // Dropping files on the terminal types their paths at the cursor, as any
+  // terminal does — which is how an image gets into a Claude prompt. It goes
+  // through xterm's paste, so it arrives as one bracketed paste, not keystrokes.
+  const onDrop = (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    setDropping(false)
+    const paths = [...e.dataTransfer.files].map((f) => window.deck.pathForFile(f)).filter(Boolean)
+    const term = termRef.current
+    if (!paths.length || !term) return
+    term.paste(paths.map((p) => typedPath(p, window.deck.platform)).join(' ') + ' ')
+    term.focus()
+  }
+  const onDragOver = (e) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setDropping(true)
+  }
+  // Leaving for a child fires dragleave too; only leaving the box counts.
+  const onDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false)
+  }
 
   // Remember the size the user dragged the dialog to.
   useEffect(() => {
@@ -84,7 +133,19 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
         },
         cursorBlink: true,
         // Enough to hold a long conversation's full reprint.
-        scrollback: 25000
+        scrollback: 25000,
+        // xterm's own handler goes through window.open, which the deck denies.
+        // A link's label can hide where it leads, so hovering shows the URL.
+        linkHandler: {
+          activate: (e, url) => {
+            // Only a plain click: not a right click, nor a drag that selects text.
+            if (e.button === 0 && !term.hasSelection()) openLinkRef.current(session.uid, url, { clientX: e.clientX, clientY: e.clientY, metaKey: e.metaKey, ctrlKey: e.ctrlKey })
+          },
+          hover: (_e, url) => {
+            if (hostRef.current) hostRef.current.title = url
+          },
+          leave: () => hostRef.current?.removeAttribute('title')
+        }
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
@@ -153,7 +214,7 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
   }, [fontSize])
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div
         className="focused"
         ref={dialogRef}
@@ -171,7 +232,12 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
               {session.external && <span className="badge">external</span>}
             </div>
           </div>
-          <button className="closeb" type="button" onClick={onClose}>
+          {browser && session.status !== 'closed' && (
+            <button className="closeb" type="button" aria-pressed={showBrowser} onClick={() => onBrowserOpen(!browserOpen)}>
+              Browser
+            </button>
+          )}
+          <button className={browser ? 'closeb closeb--next' : 'closeb'} type="button" onClick={onClose}>
             Esc · close
           </button>
         </div>
@@ -185,6 +251,7 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
           </div>
         )}
 
+        <div className="fsplit" ref={splitRef}>
         {detached ? (
           <div className="fterm fterm--note">
             {session.external ? (
@@ -216,10 +283,51 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
           // xterm mounts in an unpadded inner box: FitAddon measures its parent's
           // border-box height, so padding there made it plan a row too many and
           // the bottom line — Claude's prompt — was clipped.
-          <div className="fterm">
+          <div
+            className={dropping ? 'fterm fterm--drop' : 'fterm'}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+          >
             <div className="ftermhost" ref={hostRef} />
           </div>
         )}
+        {showBrowser && (
+          <>
+            <div
+              className="fdivider"
+              role="separator"
+              aria-label="Resize the browser"
+              aria-orientation="vertical"
+              aria-valuenow={Math.round(split * 100)}
+              aria-valuemin={20}
+              aria-valuemax={80}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                const step = { ArrowLeft: 0.05, ArrowRight: -0.05 }[e.key]
+                if (!step) return
+                e.preventDefault()
+                moveSplit(split + step)
+              }}
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                setDragging(true)
+              }}
+              onPointerMove={(e) => {
+                if (!dragging) return
+                const r = splitRef.current.getBoundingClientRect()
+                moveSplit((r.right - e.clientX) / r.width)
+              }}
+              onLostPointerCapture={() => setDragging(false)}
+            />
+            <div className="fbrowser" style={{ flexBasis: `${split * 100}%` }}>
+              {/* Hidden while dragging: over the page, the pointer would be the page's. */}
+              <BrowserPane key={session.uid} session={session} covered={covered || dragging} onClose={() => onBrowserOpen(false)} />
+            </div>
+          </>
+        )}
+        </div>
 
         <div className="ffoot">
           <StatusPill status={session.status} />
@@ -229,7 +337,9 @@ export default function FocusedSession({ session, fontSize = 12.5, theme, onClos
             onShowPages={onShowPages}
             onShowPrs={onShowPrs}
             onShowDiff={onShowDiff}
+            onShowComposer={onShowComposer}
             onShowSummary={onShowSummary}
+            onReadAloud={onReadAloud}
             onReopen={onReopen}
             onShowTodos={onShowTodos}
             onShowProcesses={onShowProcesses}

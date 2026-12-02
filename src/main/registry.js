@@ -3,15 +3,18 @@ import { existsSync, readdirSync, statSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
 import { randomUUID } from 'crypto'
-import { launchSession, COLS, ROWS } from './launcher.js'
+import { launchSession, cleanupLaunch, COLS, ROWS } from './launcher.js'
 import { getProject, projectForDirectory } from './local.js'
 import { load, save, flush } from './store.js'
-import { firstUserMessage, scanTitles, transcriptDigest, transcriptCwd } from './transcript.js'
+import { firstUserMessage, scanTitles, transcriptDigest, lastReply, transcriptCwd } from './transcript.js'
 import { primaryRepo } from './git.js'
 import { snapshot, claudeAncestor, claudeShells, appFor, focusApp, killTree } from './proc.js'
 import * as worklog from './worklog.js'
 import { createReplay, append, replayText } from './replay.js'
+import { createMessages, readMessages, messageView } from './tile-message.js'
 import { runSummary, SUMMARY_MODEL } from './summary.js'
+import { isHttpUrl } from './urls.js'
+import { normalizeWorkflowSettings, resolveWorkflow, allWorkflows } from './composer-core.js'
 
 const MAX_ACTIVITY = 14 // enough for the tallest tile density
 const WEEK = 7 * 24 * 60 * 60 * 1000
@@ -50,6 +53,9 @@ function createSession(fields) {
     transcriptPath: null,
     transcriptOffset: 0,
     transcriptCheckedAt: 0,
+    messages: null, // what Claude said, followed through the transcript; see tile-message.js
+    message: null, // the part of it the tile shows
+    messageTimers: [],
     branch: null,
     repoName: null,
     repoCheckedAt: 0,
@@ -85,6 +91,19 @@ class Registry extends EventEmitter {
     this.store.pullRequests ??= {}
     this.store.ticketOverrides ??= {}
     this.store.summaries ??= {}
+    this.store.backgrounds ??= []
+    this.store.workflow = normalizeWorkflowSettings(this.store.workflow)
+    this.store.composerOutdated ??= {} // project root -> branch -> { at, results }
+    // Each origin gets one go at adoption; see adoptSavedBackground in index.js.
+    if (typeof this.store.backgroundsAdopted !== 'object' || !this.store.backgroundsAdopted) {
+      this.store.backgroundsAdopted = {}
+    }
+    // Links stored before only http(s) was accepted would still be listed, and
+    // do nothing when clicked.
+    for (const lists of [this.store.testPages, this.store.pullRequests]) {
+      for (const key of Object.keys(lists)) lists[key] = (lists[key] ?? []).filter((e) => isHttpUrl(e?.url))
+    }
+    if (this.store.ticketBase && !isHttpUrl(this.store.ticketBase)) this.store.ticketBase = null
     this.summarizing = new Map() // session id -> the running summary job
     this.restore()
     this.scanTimer = setInterval(() => this.scanProcesses(), SCAN_INTERVAL)
@@ -173,6 +192,7 @@ class Registry extends EventEmitter {
       this.emit('data', session.deckId, chunk)
     })
     pty.onExit(() => {
+      cleanupLaunch(sessionId)
       session.pty = null
       session.status = 'closed'
       // Quitting the app is an interruption, not an ending: keep it resumable.
@@ -249,6 +269,8 @@ class Registry extends EventEmitter {
     session.id = newId
     session.transcriptPath = null // a different conversation file; the next hook supplies it
     session.transcriptOffset = 0
+    session.messages = null
+    session.message = null
     this.sessions.set(newId, session)
 
     const rec = this.store.sessions[oldId]
@@ -388,7 +410,12 @@ class Registry extends EventEmitter {
   shutdown() {
     this.quitting = true
     clearInterval(this.scanTimer)
-    for (const s of this.sessions.values()) s.pty?.kill()
+    for (const s of this.sessions.values()) {
+      if (!s.pty) continue
+      s.pty.kill()
+      // onExit may not fire before the app is gone.
+      cleanupLaunch(s.deckId)
+    }
     flush(this.store)
   }
 
@@ -502,6 +529,57 @@ class Registry extends EventEmitter {
     session.transcriptOffset = 0
     if (!session.external) this.remember(session)
     this.syncTranscript(session, true)
+  }
+
+  // -------------------------------------------------------------- messages
+
+  /** Off until the window asks: no transcript is read for a tile that won't show it. */
+  setTileMessages(enabled) {
+    if (Boolean(enabled) === Boolean(this.tileMessages)) return
+    this.tileMessages = Boolean(enabled)
+    const all = [...this.sessions.values()]
+    if (!this.tileMessages) {
+      for (const s of all) {
+        s.messageTimers.forEach(clearTimeout)
+        Object.assign(s, { messages: null, message: null, messageTimers: [] })
+      }
+      this.emit('change', this.serialize())
+      return
+    }
+    // One at a time: a first read takes in megabytes, and there may be many.
+    const next = () => {
+      const s = all.shift()
+      if (!s || !this.tileMessages) return
+      if (this.readMessage(s)) this.emit('change', this.serialize())
+      setImmediate(next)
+    }
+    next()
+  }
+
+  /** Whether what the tile shows changed. */
+  readMessage(session) {
+    const before = JSON.stringify(session.message)
+    const path = session.transcriptPath
+    if (session.messages?.path !== path) session.messages = path ? createMessages(path) : null
+    if (session.messages) readMessages(session.messages)
+    session.message = session.messages ? messageView(session.messages) : null
+    return JSON.stringify(session.message) !== before
+  }
+
+  /**
+   * Called on every hook. Claude Code can write the line a hook is about just
+   * after sending it, so look again shortly: a finished turn has no later hook.
+   */
+  syncMessage(session) {
+    if (!this.tileMessages) return
+    this.readMessage(session)
+    session.messageTimers.forEach(clearTimeout)
+    session.messageTimers = [300, 1500].map((ms) =>
+      setTimeout(() => {
+        if (!this.tileMessages || this.sessions.get(session.id) !== session) return
+        if (this.readMessage(session)) this.emit('change', this.serialize())
+      }, ms)
+    )
   }
 
   // ------------------------------------------------------------------ repo
@@ -726,23 +804,123 @@ class Registry extends EventEmitter {
     save(this.store)
   }
 
+  /**
+   * Empty clears it; anything that is not a web link is refused and changes
+   * nothing. Answers `{ ok, value }` — value being what is stored now — so the
+   * caller never has to guess from the value whether it was accepted.
+   */
   setTicketBase(url) {
     const clean = String(url ?? '').trim().replace(/\/+$/, '')
+    if (clean && !isHttpUrl(clean)) return { ok: false, value: this.store.ticketBase ?? null }
     this.store.ticketBase = clean || null
     save(this.store)
     this.emit('change', this.serialize())
-    return this.store.ticketBase
+    return { ok: true, value: this.store.ticketBase }
   }
 
   ticketBase() {
     return this.store.ticketBase ?? null
   }
 
+  // ------------------------------------------------------------- composer
+
+  /** Workflow settings plus the presets, for the Settings editor. */
+  workflowSettings() {
+    // Overrides are keyed by Local's site id, which means nothing to a reader.
+    const projectNames = {}
+    for (const key of Object.keys(this.store.workflow.overrides)) {
+      const live = [...this.sessions.values()].find((s) => this.projectKey(s.project) === key)
+      projectNames[key] = live?.project?.name ?? getProject(key)?.name ?? key.split(/[\\/]/).filter(Boolean).pop() ?? key
+    }
+    return { ...this.store.workflow, workflows: allWorkflows(this.store.workflow), projectNames }
+  }
+
+  /** Replaces the stored settings; malformed parts are dropped, never saved. */
+  setWorkflowSettings(raw) {
+    this.store.workflow = normalizeWorkflowSettings(raw)
+    save(this.store)
+    return this.workflowSettings()
+  }
+
+  /** A project's own workflow, or back to the default with null. */
+  setProjectWorkflow(projectKey, id) {
+    const next = { ...this.store.workflow, overrides: { ...this.store.workflow.overrides } }
+    if (id) next.overrides[projectKey] = id
+    else delete next.overrides[projectKey]
+    return this.setWorkflowSettings(next)
+  }
+
+  /**
+   * What the Composer dialog needs from a session: where to look, and every
+   * file edited on this ticket in this project, by any session — the work for
+   * one ticket is often spread over several.
+   */
+  composerContext(id) {
+    const s = this.resolve(id)
+    if (!s) return null
+    const projectKey = this.projectKey(s.project)
+    const ticket = this.ticketFor(s)?.key ?? null
+    const touched = new Set(s.touched ?? [])
+    if (ticket) {
+      for (const other of this.sessions.values()) {
+        if (other === s || this.projectKey(other.project) !== projectKey) continue
+        if (this.ticketFor(other)?.key === ticket) for (const p of other.touched ?? []) touched.add(p)
+      }
+    }
+    const path = s.project?.path
+    return {
+      projectKey,
+      projectId: s.project?.id ?? null,
+      ticket,
+      touched: [...touched],
+      // The session's own folder first; a Local site's app/ as a fallback for
+      // a session that started somewhere outside the project repo.
+      startDirs: [s.cwd, s.launchDir, path && join(path, 'app'), path],
+      workflow: resolveWorkflow(this.store.workflow, projectKey)
+    }
+  }
+
+  outdatedFor(root, branch) {
+    return this.store.composerOutdated[root]?.[branch] ?? null
+  }
+
+  rememberOutdated(root, branch, result) {
+    ;(this.store.composerOutdated[root] ??= {})[branch] = { at: result.at, results: result.results }
+    save(this.store)
+  }
+
+  // ------------------------------------------------------------ backgrounds
+
+  /** Images the user chose in the file picker: the only ones outside the bundled set that may be served. */
+  pickedBackgrounds() {
+    return this.store.backgrounds
+  }
+
+  rememberBackground(path) {
+    if (!path || this.store.backgrounds.includes(path)) return
+    this.store.backgrounds = [...this.store.backgrounds, path].slice(-20)
+    save(this.store)
+  }
+
+  backgroundsAdopted(origin) {
+    return Boolean(this.store.backgroundsAdopted[origin])
+  }
+
+  /** See adoptSavedBackground in index.js. True when a path was added. */
+  adoptBackground(origin, path) {
+    if (this.store.backgroundsAdopted[origin]) return false
+    this.store.backgroundsAdopted[origin] = true
+    const before = this.store.backgrounds.length
+    if (typeof path === 'string' && path) this.rememberBackground(path)
+    save(this.store)
+    return this.store.backgrounds.length > before
+  }
+
   // ---------------------------------------------------------- pull requests
 
   addPullRequest(id, { url, title }) {
     const s = this.resolve(id)
-    if (!s || !/^https?:\/\//i.test(String(url ?? ''))) return false
+    if (!s || !isHttpUrl(url)) return false
     const key = this.projectKey(s.project)
     const entry = {
       id: randomUUID(),
@@ -789,6 +967,13 @@ class Registry extends EventEmitter {
   transcriptOf(s) {
     const path = s.transcriptPath && existsSync(s.transcriptPath) ? s.transcriptPath : locateTranscript(s.id)
     return path ?? null
+  }
+
+  /** Claude's latest reply in a session, to read aloud. */
+  replyFor(id) {
+    const s = this.resolve(id)
+    const path = s && this.transcriptOf(s)
+    return path ? lastReply(path) : null
   }
 
   /** The saved summary, and whether the conversation has moved on since. */
@@ -882,7 +1067,9 @@ class Registry extends EventEmitter {
 
   addTestPage(id, page) {
     const s = this.resolve(id)
-    if (!s) return false
+    // Checked here, not only in the MCP bridge: anything holding the token can
+    // post to /mcp/test-page directly.
+    if (!s || !isHttpUrl(page?.url)) return false
     const key = this.projectKey(s.project)
     const entry = {
       id: randomUUID(),
@@ -957,6 +1144,7 @@ class Registry extends EventEmitter {
       projectKey: this.projectKey(s.project),
       status: s.status,
       activity: s.activity,
+      message: s.message,
       question: s.question,
       questionKind: s.questionKind,
       external: s.external,

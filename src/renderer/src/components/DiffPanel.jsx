@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import BranchIcon from './BranchIcon.jsx'
 import SkinFrame from './SkinFrame.jsx'
+import { backdrop } from '../lib/backdrop.js'
 
 const GROUPS = [
   { key: 'conflicted', label: 'Conflicted' },
@@ -9,7 +10,7 @@ const GROUPS = [
   { key: 'untracked', label: 'Untracked' }
 ]
 
-function DiffBody({ text, truncated }) {
+export function DiffBody({ text, truncated }) {
   return (
     <div className="diffbody">
       {text.split('\n').map((line, i) => {
@@ -62,7 +63,7 @@ export default function DiffPanel({ session, onClose }) {
   const paths = new Set(repos?.flatMap((r) => r.files.map((f) => `${r.root}\0${f.path}`)) ?? [])
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" {...backdrop(onClose)}>
       <div className="diffwin" role="dialog" aria-modal="true" aria-label="Changes">
         <SkinFrame kind="dialog" />
         <div className="fhead">

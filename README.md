@@ -20,7 +20,7 @@ announce itself.
 ## Setup
 
 ```sh
-npm install                               # postinstall fixes node-pty's spawn-helper
+npm install                               # postinstall fixes node-pty's spawn-helper and downloads Electron
 npm run install-integration               # dry run — shows what it would change
 npm run install-integration -- --write    # apply
 npm run dev
@@ -92,7 +92,9 @@ Electron's own updater (Squirrel) only accepts apps signed with an Apple
 Developer ID, so the deck does it itself (`src/main/updater.js`):
 
 1. It downloads the dmg for its architecture (or the Windows installer) and
-   checks its size and the sha256 GitHub publishes for every asset.
+   checks its size and the sha256 GitHub publishes for every asset. A release
+   whose asset has no checksum is not installed; the dialog links the release
+   page instead.
 2. *Restart and update* quits the app — deck sessions end and come back as
    resumable — and hands over to a script that outlives it
    (`update-core.js`): wait for the pid, mount the dmg, move the old bundle
@@ -167,6 +169,12 @@ file, permission question — so tiles are rendered from those. The PTY buffer
 exists only to replay into xterm.js when a session is focused.
 See `src/main/registry.js`.
 
+**Tile content** (Settings, *Activity* by default) can show what Claude says
+instead: its latest message or readable thought while it works, the question it waits on, its
+conclusion when it is done. That comes from the session's transcript, read as it
+grows on each hook, in memory only and with obvious secrets masked. `/sessions`
+never includes it. See `src/main/tile-message.js`.
+
 **One emulator, ever.** Tiles are plain text. A real `xterm.js` instance mounts
 only in the focused view, at the PTY's pinned 120×32, and is disposed on close.
 
@@ -181,6 +189,8 @@ only in the focused view, at the PTY's pinned 120×32, and is disposed on close.
   project (the last 50) like test pages: a tile links the PR for its branch and
   offers "all N" for the rest, each forgettable.
 - `add_user_todo(text)` — an item on the user's after-Claude checklist
+- `open_page(url)` — opens a page in a tab of the session's browser (see below).
+  Claude does not see the page; it is for the user to look at.
 
 Its handshake also returns `instructions` saying *when* to use each tool — that is
 what gets Claude to call them unprompted, without a separate skill. A session
@@ -291,6 +301,81 @@ own diff (`--cached` versus working tree). Right pane: unified diff, coloured by
 line role. Untracked files diff against `/dev/null` so a new file shows as fully
 added. Diffs are capped at 400KB and marked when truncated.
 
+## Composer updates
+
+*Off by default — Settings → Composer updates.* When a theme or plugin lives in
+its own repo and the project pulls it in with Composer, each environment branch
+of the project repo (`develop`, `staging`, `master`, …) locks its own version.
+The **Composer** link in a focused session opens a dialog with one tab per
+environment, listing:
+
+- **the packages changed on this ticket**, pre-selected: repos edited by any
+  session on the same ticket, plus every package Composer installed as a git
+  clone that has a branch named after the ticket — so it still works after a
+  restart, or for work done outside the deck. Matched to `composer.lock` by
+  remote URL (or the repo's own `composer.json` name). Each shows the locked version, the newest
+  commit on its branch, and where the ticket's work stands: ○ not merged yet,
+  ◑ merged but no release tag, ◐ merged but the lock is behind, ● in the lock.
+  A ticket with several branches (a feedback follow-up) counts the least
+  advanced one. The tab's dot sums its packages up.
+- **every other package `composer.json` requires**, unselected.
+
+Next to each locked version is how tightly `composer.json` holds it on that
+branch: **pinned** to one exact version (a badge; it can't be selected, since
+`composer update` would leave it where it is — changing a pin means editing
+`composer.json`), an **open** constraint with no upper limit like `>=6` (in the
+warning colour: an update can jump a major version), or a normal range.
+
+All of that comes from git — `fetch`, then `git show <branch>:composer.lock` and
+`merge-base --is-ancestor` — so the dialog opens in seconds and never touches a
+working tree. **Check for updates** runs `composer outdated --locked` for one
+tab, against copies of that branch's `composer.json`/`composer.lock` in a temp
+dir; with private VCS repos it can take most of a minute, so it is a button and
+its result is cached in `store.json`. Inside a Local site it uses the site's own
+PHP with Local's bundled Composer; elsewhere `composer` from your shell.
+
+**Which branches are environments** is a *workflow*: *Current branch only*,
+*Test, staging, live* (`develop` · `staging` · `master`), or your own — made in
+*Settings → Workflow → Edit workflows…*, from scratch or as a copy of a built-in
+one. One is the default; a project can pick its own from the dialog. A package's branch is never configured — the lock says it: `dev-staging`
+means its `staging` branch, a version means tags.
+
+**Updating.** The footer shows the `composer update … --no-install` command for
+the selection (with a copy button) and **Update lock on `<branch>`**. Each step
+is its own click:
+
+1. **Update** runs in a worktree the deck owns, under `~/.session-deck/worktrees/`,
+   checked out *detached* at `origin/<branch>`. Your checkout, its `vendor/` and
+   your local branches are never touched — a local `develop` with unpushed
+   commits of its own stays as it is. `--no-install --no-scripts --no-plugins`
+   means only the lock changes: there is no `vendor/` there for a script to use.
+   A new update is refused while the last one is uncommitted or unpushed.
+2. **Review** lists what changed in the lock, warns about packages that moved
+   without being selected (a shared dependency) and files other than the lock,
+   and offers an editable commit message: `<ticket> composer update <packages>`.
+   **Show lock diff** swaps the package list for the full diff of the worktree
+   against `origin/<branch>` — before the commit and after it. A line in the
+   footer says the work happens in that separate worktree, with its path to copy.
+3. **Commit** commits tracked changes only. **Undo commit** goes back to review.
+4. **Push** is `git push origin HEAD:refs/heads/<branch>`, never forced: if the
+   branch moved meanwhile, it fails rather than overwrite anyone's work.
+
+Every step is logged with its command, live output (redacted, like the hook
+log), duration and exit code; the log opens by itself while a step runs or
+fails. A failed step offers **Copy prompt for Claude** — what ran, where, and
+the full error, asking for a fix in that worktree without committing — and
+**Paste into session**, which types it into the session's terminal as a
+bracketed paste, so it is not sent until you press Enter. **Retry** runs the
+failed step again in the same worktree, keeping any fix made there; a failed
+undo or push is retried as that, never as a fresh start. Every escape sequence
+and control character is stripped from the output as it is logged, so nothing
+in a pasted prompt can end the paste early and type into the session.
+
+Closing the dialog, or the app, loses nothing: on reopening, an updated lock
+that was not committed, or a commit that was not pushed, is picked up from the
+worktree. Pins are never changed from the dialog; that stays a manual edit of
+`composer.json`, and *hide pinned* takes them out of the list.
+
 ## Closing, reopening, removing
 
 - **End session** kills the PTY. The tile stays as *Closed*, across restarts too.
@@ -393,6 +478,15 @@ Claude, which the deck reads incrementally from the transcript's `custom-title`
 entries; between those two the latest wins. Deck renames are stored in
 `store.json`. They do not rename the session inside Claude.
 
+## Dropping files on the terminal
+
+Drag an image — or any file — from Finder onto a focused session's terminal and
+its path is typed at the cursor, escaped the way a terminal would, several
+files separated by spaces. Claude Code turns an image path into an attachment.
+The path goes in as a paste, so nothing is submitted until you press Enter.
+Only files on disk work: an image dragged straight out of a web page has no
+path and is ignored.
+
 ## Settings
 
 One panel, from the title bar or *Session Deck → Settings…* (⌘,): **theme**,
@@ -464,7 +558,9 @@ Eight backgrounds ship with the app, in `resources/backgrounds` — stored as JP
 
 Images reach the renderer over a dedicated `deckbg://` scheme rather than
 `file://`: the renderer runs from `http://` in dev and `file://` when packaged,
-and its CSP allows neither. The handler serves only existing image files.
+and its CSP allows neither. The handler serves only the bundled images and the
+ones chosen through **Choose…** (recorded in `store.json`) — not any image on
+disk.
 
 Two controls keep them from making the deck unreadable:
 
@@ -509,6 +605,154 @@ then runs one `claude -p` on Haiku with:
 `--bare` would skip hooks too, but only accepts an API key, not a subscription
 login.
 
+## Read aloud
+
+Opt-in (Settings → *Read aloud*, off by default). Each session gets a **▶ Read
+aloud** link that reads Claude's latest reply aloud in a dialog that shows the
+text along with it: the sentence being read is highlighted, the word within it
+underlined, and sentences already read fade. It only ever speaks when pressed.
+
+- **What is read:** the text after the last tool call of the latest turn — the
+  conclusion, not the narration on the way there. When Claude is waiting on a
+  question (AskUserQuestion), the text before it plus the question and its
+  options. `lastReply` in `src/main/transcript.js` reads the last 4MB only.
+- **Made for listening:** `src/renderer/src/lib/speech.js` turns the Markdown
+  into sentences: paths in code spans become their file name, links their text
+  (bare URLs "a link to host"), long hashes their first seven characters,
+  table rows a list of cells. Code blocks are shown, not read. What is shown is
+  exactly what is spoken.
+- **Controls:** Play/Pause (Space), Back/Next sentence (← →), click a sentence
+  to jump there, speed 0.75×–2× (changing it carries on from the current word),
+  *Latest* to load a newer reply. Closing stops it.
+- **Voice:** the system's voices through the Web Speech API — offline, nothing
+  leaves the machine. Settings has a voice picker with a *Try* button.
+- **Music:** with *Now playing* on, a playing Spotify or Apple Music pauses while
+  it reads and plays again afterwards — only when the deck paused it.
+
+Spoken a sentence at a time: pausing, skipping and a new speed all restart
+from a known place, which pausing the engine mid-utterance does not give.
+
+## Now playing
+
+*Settings → Now playing* puts Spotify or Apple Music in the title bar: cover,
+title and artist, with previous, play/pause and next. **macOS only for now, and
+off by default** — turning it on is what lets macOS ask for permission at all.
+While it is off, nothing runs.
+
+It talks to the desktop apps through AppleScript (`src/main/media.js`), so
+there is no account, API key or Premium requirement. Every 10s a `pgrep` checks
+whether either player is running; only then does `osascript` read its state,
+every 3s, and not while the window is hidden or minimized. Each script sits
+inside `if application "…" is running`: a bare `tell` would start the app.
+
+- **Both open:** the one that is playing wins; between equals, the one that
+  changed last. Commands go to the one shown, and its icon — a Quick Look
+  thumbnail of the running app's bundle; `app.getFileIcon` only returns the
+  generic app icon for a `.app` — sits before the cover. Without an icon, its
+  name follows the track.
+- **Centred** on the title bar, in a three-column grid. Exact centring needs
+  room for both sides at the wider one's width, so below 900px it centres
+  between them without text, and below 800px it is not shown.
+- **Usable with a session open.** The widget sits above the scrim that every
+  dialog lays over the window, and dialogs live in the area below the title
+  bar: they can never grow into it, not by resizing nor with a size remembered
+  from a larger window, so nothing ever covers the widget.
+- **Permission** is per app (*Privacy & Security → Automation*). A denied app
+  stops being polled and the widget offers *Allow* and *Try again*; the other
+  app keeps working. Under `npm run dev` the prompt names Electron.
+- **Covers** never come from the renderer, whose CSP stays as it was. Main
+  fetches Spotify's from `i.scdn.co` only, and has Music write its artwork to a
+  private temp file, then hands either over as a `data:` URL. Streams without
+  artwork get a placeholder.
+- The renderer can send only `playpause`, `next` and `previous`; nothing it
+  sends ends up in a script (`media-core.js`, which is free of Electron imports
+  so it can be checked with plain node).
+
+`NSAppleEventsUsageDescription` in the build's `extendInfo` is required: without
+it, macOS refuses the Apple Events without asking.
+
+## Session browser
+
+**Settings → Browser** (off by default) adds a **Browser** button to the session
+window: a browser beside the terminal, with a draggable divider. Each session has
+its own tabs (20 at most), gone when the session or the deck closes. It starts at
+the session's newest test page, else its Local site.
+
+- **Logins:** pages on this machine (`localhost`, `*.test`, `*.local`) keep theirs
+  per project. Everything else — the ticket tracker, the repository host — shares
+  one login across projects. Both are apart from the deck's own storage, and are
+  written to disk when the deck quits. Cookies without an expiry date (a WordPress
+  login without *Remember Me*) last until the deck quits, as in a browser that
+  doesn't reopen its tabs.
+- **Links** to tickets, pull requests and test pages, and links in the terminal,
+  ask where to open: in the session, or the default browser. Cmd/Ctrl-click goes
+  straight to the default browser.
+- **Widths:** Fit, 390, 768, 1280; a width wider than the pane is scaled down.
+- **Keys** with the page focused: Cmd+T, Cmd+W, Ctrl+Tab, Cmd+L, Cmd+R, Cmd+[ / ].
+
+It is Electron's own Chromium in a `WebContentsView` (`browser.js`): sandboxed,
+no preload, no Node. Pages can only go to `http(s)`, permission requests are
+denied, and a self-signed certificate is accepted only for the session's own Local
+site. A native view draws over all HTML, so it hides while a dialog is open. The
+deck opens **no remote-debugging port**: one would expose the deck's own page to
+every local process.
+
+Not supported: browser extensions (Claude in Chrome included), password managers
+and passkeys, sign-ins that need their popup, htaccess logins.
+
+**Claude opens pages** (shown when Browser is on) sets rules for sessions the deck
+starts or resumes from then on, passed with `--settings` (`session-settings.js`).
+Nothing global changes.
+
+| Setting | Effect |
+|---|---|
+| Anywhere (default) | No rules |
+| In session | `open_page` is allowed without asking. Shell commands that open a browser (`open https://…`, `open -a …`, `gh … --web`, `xdg-open`) are denied |
+| Only in session | The same, and Claude in Chrome is denied |
+
+Deny rules hold in every permission mode, but they match commands, not intent: a
+script that starts a browser by itself is not covered. `open -a` is denied for any
+app.
+
+## Security
+
+The deck is a local developer tool: it starts shells, reads repositories and
+listens on localhost. What keeps that contained:
+
+- **The hook server** listens on `127.0.0.1` only and wants the token from
+  `~/.session-deck/token` on every route. The macOS hook has curl read the
+  header from `~/.session-deck/token-header` (`-H @file`), so the token is never
+  in a process's arguments, where `ps` would show it to other local users.
+- **`~/.session-deck` is private** (`0700`, files `0600`). `hooks.jsonl` keeps
+  every hook payload — prompts cut to 1000 characters, Bash commands and URLs
+  in full, obvious secrets masked (`redact.js`, a safety net rather than a
+  guarantee) — until it rotates out at 20MB, with one
+  previous file kept. Nothing in it leaves the machine.
+- **The session browser** is sandboxed and has no access to the deck; see
+  above.
+- **Only `http(s)` links are opened.** Test pages, pull requests, the ticket
+  base and the release page all end in `shell.openExternal`; anything else is
+  refused when it is stored and again when it is clicked.
+- **The window** is sandboxed, cannot navigate and cannot open windows. It may
+  only ask for diffs inside repositories it was shown, and only load the
+  backgrounds described above.
+- **Per-session launcher files** (in `$TMPDIR/session-deck-launchers`, one of
+  them holding the token) are private and removed when the session ends. A
+  folder that turns out to belong to another user is not used: the launch
+  fails instead (`private-dir.mjs`).
+
+Accepted, and noted where the code does it:
+
+- The token is in the environment of everything a session runs
+  (`launcher.js`) — that is how the hooks and the MCP server reach the deck.
+- Updates trust the GitHub repository and nothing else: no signature of our
+  own, no Authenticode or Gatekeeper check (`update-core.js`).
+- DevTools stay available in the packaged app (`index.js`).
+
+After updating from 0.4.0 or earlier, re-run
+`npm run install-integration -- --write` once to move the macOS hook to the
+token header file. The old hook keeps working until then.
+
 ## Diagnostics
 
 ```sh
@@ -532,6 +776,9 @@ than scrolling, and only a screenshot showed it.
 src/main/       local.js      read Local's sites.json (read-only)
                 launcher.js   the SHELL-override spawn
                 hooks.js      localhost hook receiver (127.0.0.1:47823, token-gated)
+                config-dir.js ~/.session-deck, private to the user
+                redact.js     masks secrets before they reach the hook log
+                urls.js       the http(s)-only rule for links
                 registry.js   session state, hook → status mapping
                 index.js      window, IPC, notifications
 src/preload/    contextBridge surface — no node in the renderer
@@ -571,8 +818,11 @@ it needs to. Fixing it means reinstalling Node for arm64, which affects every
 other project on the machine — so it is worth deciding deliberately rather than
 discovering later.
 
-**If `npm run dev` says `Error: Electron uninstall`,** Electron's binary
-download was skipped (this happens on in-place version upgrades). Recover with:
+**If `npm run dev` says `Error: Electron uninstall`,** Electron's binary has
+not been downloaded. Electron no longer does that in an install script of its
+own, and electron-vite does not trigger the download, so this project's
+`postinstall` runs it. If that was skipped (`npm install --ignore-scripts`),
+recover with:
 
 ```sh
 node node_modules/electron/install.js

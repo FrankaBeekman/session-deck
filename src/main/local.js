@@ -3,6 +3,7 @@ import { join, basename } from 'path'
 import { isInside, localDataDir, entryScriptName, tildify as tildifyPath, IS_MAC } from './platform.js'
 import { siteShellScript } from './launch-script.js'
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, chmodSync, existsSync } from 'fs'
+import { CONFIG_DIR, ensureConfigDir } from './config-dir.js'
 
 /** Local stores some site paths with a literal, unexpanded `~`. */
 function expandTilde(p) {
@@ -16,7 +17,7 @@ const SSH_ENTRY = join(LOCAL_DIR, 'ssh-entry')
 const SERVICES_DIR = join(LOCAL_DIR, 'lightning-services')
 const LOCAL_TOOLS = '/Applications/Local.app/Contents/Resources/extraResources/bin'
 // Our own stand-ins live outside Local's folder: Local's data is read-only to us.
-const SITE_SHELLS = join(homedir(), '.session-deck', 'site-shells')
+const SITE_SHELLS = join(CONFIG_DIR, 'site-shells')
 
 /** A service's install dir: `php-8.3.23+0` for 8.3.23, or an exact `mysql-8.4.0`. */
 function serviceDir(service) {
@@ -72,11 +73,36 @@ function generatedEntryScript(id, site) {
     publicDir: webRoot(expandTilde(site.path)),
     imageMagickDir: join(phpDir, 'ImageMagick', 'modules-Q16', 'coders')
   })
+  ensureConfigDir()
   mkdirSync(SITE_SHELLS, { recursive: true })
   const path = join(SITE_SHELLS, entryScriptName(id))
   writeFileSync(path, script, 'utf8')
   chmodSync(path, 0o755)
   return path
+}
+
+/**
+ * The site's own PHP and Local's bundled Composer, for running Composer the way
+ * the site shell would — the project's PHP version, not whatever is on PATH.
+ * macOS only, where Local's install location is fixed; null elsewhere or when
+ * the site's PHP can't be found.
+ */
+export function localComposer(projectId) {
+  if (!IS_MAC || !projectId || !existsSync(SITES_JSON)) return null
+  const phar = join(LOCAL_TOOLS, 'composer', 'composer.phar')
+  if (!existsSync(phar)) return null
+  try {
+    const site = JSON.parse(readFileSync(SITES_JSON, 'utf8'))[projectId]
+    if (!site) return null
+    const phpService = serviceDir(Object.values(site.services ?? {}).find((s) => s.role === 'php'))
+    const phpDir = phpService && platformDir(phpService)
+    const php = phpDir && join(phpDir, 'bin', 'php')
+    if (!php || !existsSync(php)) return null
+    const phprc = join(LOCAL_DIR, 'run', projectId, 'conf', 'php')
+    return { php, phar, env: existsSync(phprc) ? { PHPRC: phprc } : {} }
+  } catch {
+    return null
+  }
 }
 
 /** Local's own script when it has written one, otherwise our stand-in. */

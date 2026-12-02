@@ -3,7 +3,30 @@ const f = require('./fixtures.cjs')
 
 let sessions = f.sessions
 const listeners = []
+
+// The now playing widget's states; a scenario picks one through localStorage.
+const cover =
+  'data:image/svg+xml,' +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#e0559b"/><stop offset="1" stop-color="#3b5bdb"/></linearGradient></defs><rect width="8" height="8" fill="url(#g)"/></svg>')
+// A plain stand-in for a player's icon; the real one comes from the app bundle.
+const appIcon =
+  'data:image/svg+xml,' +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3.5" fill="#000"/><circle cx="8" cy="8" r="5" fill="#1db954"/></svg>')
+const MEDIA = {
+  ok: { status: 'ok', source: { id: 'spotify', label: 'Spotify', icon: appIcon }, playing: true, track: { name: 'A song title that is long enough to be cut off', artist: 'Example Artist', album: 'Example Album' }, artwork: cover, denied: [] },
+  paused: { status: 'ok', source: { id: 'music', label: 'Apple Music', icon: null }, playing: false, track: { name: 'Radio stream', artist: '', album: '' }, artwork: null, denied: [] },
+  denied: { status: 'denied', source: null, playing: false, track: null, artwork: null, denied: [{ id: 'spotify', label: 'Spotify' }] }
+}
+const media = () => {
+  try {
+    return MEDIA[localStorage.getItem('preview.media')] ?? { status: 'off' }
+  } catch {
+    return { status: 'off' }
+  }
+}
+
 contextBridge.exposeInMainWorld('deck', {
+  platform: 'darwin',
   projects: async () => [
     { id: 'a', name: 'example-corporate', domain: 'example-corporate.test', phpVersion: '8.3.23' },
     { id: 'b', name: 'example-foundation', domain: 'example-foundation.test', phpVersion: '8.2.27' },
@@ -38,7 +61,8 @@ contextBridge.exposeInMainWorld('deck', {
   },
   chooseBackground: async () => null,
   ticketBase: async () => 'https://example.atlassian.net/browse',
-  setTicketBase: async (v) => v,
+  setTicketBase: async (v) => ({ ok: true, value: v }),
+  pathForFile: () => '',
   worklogDays: async () => ['2026-09-15', '2026-09-14'],
   worklog: async (day) => ({ day, totalMinutes: 297, rows: [
     { key: 'a', project: 'example-corporate', name: 'Quotation template redesign', ticket: 'EXC-207', minutes: 102, first: Date.now() - 6.2 * 3600e3, last: Date.now() - 4.1 * 3600e3, blocks: 6 },
@@ -57,6 +81,18 @@ contextBridge.exposeInMainWorld('deck', {
   buffer: async () => '\x1b[2m> add a department filter to the vacancy block\x1b[0m\r\n\r\n● Edit render.php\r\n',
   gitRepos: async () => f.repos,
   gitDiff: async () => ({ text: f.diff, truncated: false, error: null }),
+  composerState: async () => f.composer,
+  composerOutdated: async () => new Promise((r) => setTimeout(() => r({ ok: true, at: Date.now(), results: f.composerOutdated }), 300)),
+  workflow: async () => f.workflow,
+  composerOp: async (uid, branch) => {
+    const stage = localStorage.getItem('preview.composerOp')
+    return branch === 'develop' && f.composerOps[stage] ? f.composerOps[stage] : { root: f.composer.root, branch, stage: 'idle', steps: [], packages: [] }
+  },
+  onComposerOp: () => () => {},
+  composerPrompt: async () => 'prompt',
+  composerDiff: async () => ({ text: f.lockDiff, truncated: false }),
+  setWorkflow: async (s) => ({ ...f.workflow, ...s }),
+  setProjectWorkflow: async () => f.workflow,
   write: () => {}, close: () => {}, remove: () => {}, rename: () => {},
   forgetTestPage: () => {}, forgetPullRequest: () => {}, setTicket: async () => true,
   summary: async () => ({ summary: { text: f.summary, at: Date.now() - 12 * 60e3, size: 1 }, available: true, outdated: true, pending: false }),
@@ -65,6 +101,9 @@ contextBridge.exposeInMainWorld('deck', {
   updateState: async () => ({ status: 'none', current: '0.2.0' }),
   checkForUpdate: async () => {}, downloadUpdate: async () => {}, installUpdate: async () => {},
   onUpdate: () => () => {},
+  mediaState: async () => media(),
+  setMediaEnabled: () => {}, setTileMessages: () => {}, setBrowserEnabled: () => {}, browserHide: () => {}, browserAct: () => {}, browserWidth: () => {}, browserExternal: () => {}, browserGo: async () => true, onBrowser: () => () => {}, onBrowserAddress: () => () => {}, browserOpen: async () => true, browserTab: () => {}, browserCloseTab: () => {}, onBrowserOpened: () => () => {}, browserShow: async (uid) => ({ uid, max: 20, active: 1, tabs: [{ id: 1, title: 'Example corporate', url: 'http://example-corporate.test/', loading: false }, { id: 2, title: 'Pull request #42: Vacancy department filter', url: 'https://bitbucket.org/example', loading: true }, { id: 3, title: '', url: '', loading: false }], url: 'http://example-corporate.test/', loading: false, canBack: true, canForward: false, width: 0, scale: 1, error: null }), mediaCommand: () => {}, mediaRetry: () => {}, openAutomationSettings: () => {},
+  onMedia: () => () => {},
   onUpdateOpen: () => () => {},
   onSettingsOpen: () => () => {},
   onData: () => () => {}

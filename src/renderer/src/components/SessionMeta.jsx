@@ -1,25 +1,27 @@
 import BranchIcon from './BranchIcon.jsx'
+import { useOpenLink } from './LinkMenu.jsx'
 
 /**
  * The links and facts shown under a session — on its tile and in the focused
  * view alike, so the two cannot drift apart. `full` (the focused view) also
  * shows entry points that are empty, so you can add a to-do before there is one.
  */
-export default function SessionMeta({ session, full = false, onShowPages, onShowPrs, onShowDiff, onShowSummary, onReopen, onShowTodos, onShowProcesses }) {
+export default function SessionMeta({ session, full = false, onShowPages, onShowPrs, onShowDiff, onShowComposer, onShowSummary, onReadAloud, onReopen, onShowTodos, onShowProcesses }) {
   const { testPages, branch, repoName, canReopen, attached, external, status, pullRequest, pullRequests, ticket, todos, processes, finished, appName } = session
   const latest = testPages.length ? testPages.reduce((a, b) => (b.at > a.at ? b : a)) : null
   const openTodos = todos.filter((t) => !t.done).length
+  const openLink = useOpenLink()
   const act = (fn) => (e) => {
     e.preventDefault()
     e.stopPropagation()
-    fn()
+    fn(e)
   }
 
   return (
     <span className="links">
       {ticket &&
         (ticket.url ? (
-          <a href="#" className="ticketlink" title={ticket.url} onClick={act(() => window.deck.openExternal(ticket.url))}>
+          <a href="#" className="ticketlink" title={ticket.url} onClick={act((e) => openLink(session.uid, ticket.url, e))}>
             {ticket.key}
           </a>
         ) : (
@@ -27,13 +29,18 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
             {ticket.key}
           </span>
         ))}
+      {onReadAloud && (
+        <a href="#" className="readlink" onClick={act(onReadAloud)} title="Read Claude’s latest reply aloud">
+          ▶ Read aloud
+        </a>
+      )}
       {branch && (
         <span className="branch" title={repoName ? `${branch} — ${repoName}` : branch}>
           <BranchIcon /> {branch}
         </span>
       )}
       {pullRequest && (
-        <a href="#" title={pullRequest.title ? `${pullRequest.title}\n${pullRequest.url}` : pullRequest.url} onClick={act(() => window.deck.openExternal(pullRequest.url))}>
+        <a href="#" title={pullRequest.title ? `${pullRequest.title}\n${pullRequest.url}` : pullRequest.url} onClick={act((e) => openLink(session.uid, pullRequest.url, e))}>
           PR ↗
         </a>
       )}
@@ -45,7 +52,7 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
       )}
       {latest ? (
         <>
-          <a href="#" title={latest.url} onClick={act(() => window.deck.openExternal(latest.url))}>
+          <a href="#" title={latest.url} onClick={act((e) => openLink(session.uid, latest.url, e))}>
             Test page ↗
           </a>
           <a href="#" onClick={act(onShowPages)} title="Test pages recorded for this project">
@@ -58,6 +65,11 @@ export default function SessionMeta({ session, full = false, onShowPages, onShow
       <a href="#" onClick={act(onShowDiff)}>
         Diff
       </a>
+      {full && onShowComposer && (
+        <a href="#" onClick={act(onShowComposer)} title="Update composer.lock per environment branch">
+          Composer
+        </a>
+      )}
       {full && (
         <a href="#" onClick={act(onShowSummary)} title="What this session did and where it stands">
           Summary
